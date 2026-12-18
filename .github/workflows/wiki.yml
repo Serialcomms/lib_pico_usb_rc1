@@ -1,0 +1,48 @@
+# Publishes the docs to this repository's wiki on each push to main that
+# changes them, or when started from the Actions tab. The wiki is a
+# separate git repository (<repo>.wiki.git) that the workflow's own token
+# may write to. tools/docs_to_wiki.py makes the pages; wiki pages it does
+# not make are removed.
+
+name: wiki
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "README.md"
+      - "docs/**"
+      - "lib_pico_ipv4/README.md"
+      - "lib_pico_ipv4/docs/**"
+      - "tools/docs_to_wiki.py"
+      - ".github/workflows/wiki.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make the pages
+        run: python3 tools/docs_to_wiki.py "$RUNNER_TEMP/pages"
+
+      - name: Push them to the wiki
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git clone "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git" "$RUNNER_TEMP/wiki"
+          rsync -a --delete --exclude .git "$RUNNER_TEMP/pages/" "$RUNNER_TEMP/wiki/"
+          cd "$RUNNER_TEMP/wiki"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "wiki already up to date"
+            exit 0
+          fi
+          git commit -m "Publish docs from ${GITHUB_SHA::7}"
+          git push

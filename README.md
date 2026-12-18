@@ -66,7 +66,7 @@ every source compiles warning-free for both chips.
 </details>
 
 The documents below are also in a
-[wiki](https://github.com/Serialcomms/lib_pico_usb_wiki_test/wiki).
+[wiki](https://github.com/Serialcomms/lib_pico_usb_rc1/wiki).
 
 <details>
 <summary><b>Documentation</b></summary>
@@ -314,6 +314,7 @@ examples/               cdc_serial, hid_joystick, ncm_raw, ncm_ntp, ncm_http, nc
                         ncm_webpage and ncm_sockets
 test/                   syntax_check.sh, the host test suite, the SSH server and iPerf harnesses
 docs/                   see Documentation above
+tools/                  docs_to_wiki.py, which makes the wiki pages from the docs
 lib_pico_ipv4/          the IPv4 stack: sources and docs/
 ```
 
