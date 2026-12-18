@@ -3,6 +3,12 @@
 Connects to an SSH server on the host and prints a command's output, or
 with `-DSSH_SHELL=ON` opens a shell. The console is UART1.
 
+Needs the SDK's mbedTLS submodule, fetched once:
+
+```sh
+git -C $PICO_SDK_PATH submodule update --init lib/mbedtls
+```
+
 ```sh
 cmake -B build -DPICO_BOARD=pico2   # or pico, ...
 cmake --build build
