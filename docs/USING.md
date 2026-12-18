@@ -579,7 +579,7 @@ while (true) {
   rekeying: a client that starts one is disconnected (OpenSSH does so only
   after gigabytes with this cipher).
 * **Stack.** The handshake's elliptic-curve arithmetic runs on the
-  caller's stack: about 1.7 KB below `usb_ncm_sshd_poll()` on Cortex-M0+.
+  caller's stack: about 1.9 KB below `usb_ncm_sshd_poll()` on Cortex-M0+.
   Raise the SDK's 2 KB default: `PICO_STACK_SIZE=0x1000`, which still fits
   SCRATCH_Y.
 * **Timing.** The two elliptic-curve operations of a handshake block the

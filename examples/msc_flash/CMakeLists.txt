@@ -80,6 +80,12 @@ target_compile_definitions(msc_flash PRIVATE
     PICO_USB_MSC_FLASH_READ_ONLY=${MSC_FLASH_READ_ONLY_VALUE}
 )
 
+# Main stack: 4 KB, all of SCRATCH_Y, which nothing else uses here. The
+# deepest printf path, with the USB interrupt and the flash worker nesting
+# on top of it, leaves too little margin in the default 2 KB
+# (-fstack-usage, worst case).
+target_compile_definitions(msc_flash PRIVATE PICO_STACK_SIZE=0x1000)
+
 # For boards whose header omits it, such as the Pimoroni Tiny 2350:
 #   cmake -DPICO_BOARD=pimoroni_tiny2350 -DPICO_DEFAULT_LED_PIN_INVERTED=1 ...
 if (DEFINED PICO_DEFAULT_LED_PIN_INVERTED)

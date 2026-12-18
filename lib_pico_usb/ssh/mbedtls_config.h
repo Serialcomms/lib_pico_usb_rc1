@@ -20,6 +20,10 @@
 #define MBEDTLS_NO_PLATFORM_ENTROPY
 #define MBEDTLS_ENTROPY_HARDWARE_ALT
 #define MBEDTLS_CTR_DRBG_C
+/* A seed is at most 32 bytes of entropy, a 16-byte nonce and the
+ * personalisation string. 128 rather than the default 384 takes about
+ * 380 bytes off the deepest stack path (a reseed inside key exchange). */
+#define MBEDTLS_CTR_DRBG_MAX_SEED_INPUT 128
 
 /* aes128-ctr. Tables in flash rather than built in RAM at first use. */
 #define MBEDTLS_AES_C

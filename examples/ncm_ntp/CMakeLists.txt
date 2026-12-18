@@ -85,6 +85,11 @@ endif()
 
 target_compile_definitions(ncm_ntp PRIVATE USB_IRQ_CORE=${USB_IRQ_CORE})
 
+# Main stack: 4 KB, all of SCRATCH_Y, which nothing else uses here. The
+# deepest printf path and the USB and IP stack interrupts nesting on top of
+# it need more than the default 2 KB (-fstack-usage, worst case).
+target_compile_definitions(ncm_ntp PRIVATE PICO_STACK_SIZE=0x1000)
+
 # PICO_USB_MAX_CLASS_INSTANCES must cover the CDC console and the NCM
 # function. The NTB sizes are the lever on throughput; 2048 each way is the
 # minimum the NCM specification allows and is ample for a few datagrams an

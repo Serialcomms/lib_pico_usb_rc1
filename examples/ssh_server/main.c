@@ -208,7 +208,10 @@ static void print_board_memory(void) {
     printf("  %-18s %lu bytes\n", "main stack", (unsigned long) stack);
 }
 
-static void print_board(void) {
+/* Functions holding text buffers are __noinline: inlined into main(), their
+ * buffers would all be counted in main()'s frame at once. */
+
+static __noinline void print_board(void) {
     char board_id[2 * PICO_UNIQUE_BOARD_ID_SIZE_BYTES + 1];
     char text[64];
 
@@ -233,7 +236,7 @@ static void print_board(void) {
 /* Network                                                                   */
 /* ------------------------------------------------------------------------- */
 
-static void print_address(const char *label, ipv4_address_t address) {
+static __noinline void print_address(const char *label, ipv4_address_t address) {
     char text[16];
 
     snprintf(text, sizeof text, "%lu.%lu.%lu.%lu", (unsigned long) (address >> 24),
@@ -244,7 +247,7 @@ static void print_address(const char *label, ipv4_address_t address) {
 
 /* The address the host gave its own end of the link (ECM iMACAddress). The
  * device sends from another, derived from it by lib_pico_ipv4. */
-static void print_mac(void) {
+static __noinline void print_mac(void) {
     const uint8_t *mac = usb_ncm_get_mac_address(&net);
     char text[24];
 
@@ -275,7 +278,7 @@ static void print_frames(void) {
            (unsigned long) counters->tx_frames, (unsigned long) counters->tx_refused);
 }
 
-static void print_network(void) {
+static __noinline void print_network(void) {
     char text[sizeof app.mdns_name + sizeof ".local"];
 
     print_heading("network");
@@ -304,7 +307,7 @@ static void print_ssh_algorithms(void) {
     print_row("cipher, MAC", "aes128-ctr, hmac-sha2-256");
 }
 
-static void print_ssh(void) {
+static __noinline void print_ssh(void) {
     const usb_ncm_sshd_stats_t *stats = usb_ncm_sshd_get_stats();
     char fingerprint[USB_NCM_SSHD_FINGERPRINT_SIZE];
     char text[64];
@@ -335,7 +338,7 @@ static void print_ssh(void) {
 /* USB                                                                       */
 /* ------------------------------------------------------------------------- */
 
-static void print_usb(void) {
+static __noinline void print_usb(void) {
     const usb_device_stats_t *stats = usb_device_get_stats();
     char text[64];
 
@@ -358,7 +361,7 @@ static void print_help(void) {
     printf("\n[b] board  [n] network  [s] ssh  [u] usb  [r] reboot  [B] BOOTSEL  [q] logout  [h] help\n");
 }
 
-static void print_banner(void) {
+static __noinline void print_banner(void) {
     char board_id[2 * PICO_UNIQUE_BOARD_ID_SIZE_BYTES + 1];
 
     pico_get_unique_board_id_string(board_id, sizeof board_id);
@@ -438,7 +441,7 @@ static void mdns_start_with(const char *name) {
 /* Another device has the name: take one with the board id's last four
  * digits in it, once. The name is shortened if need be so the suffix still
  * fits in one label. In the async context. */
-static void on_mdns_conflict(void *context) {
+static __noinline void on_mdns_conflict(void *context) {
     char board_id[2 * PICO_UNIQUE_BOARD_ID_SIZE_BYTES + 1];
     (void) context;
 
@@ -499,7 +502,7 @@ static void on_address_changed(bool bound, void *context) {
 /* Start-up                                                                  */
 /* ------------------------------------------------------------------------- */
 
-static void network_start(void) {
+static __noinline void network_start(void) {
     static const usb_ncm_config_t ncm_config = {
         .name = "USB Ethernet (NCM)",
     };

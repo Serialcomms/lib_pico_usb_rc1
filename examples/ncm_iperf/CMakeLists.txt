@@ -104,6 +104,11 @@ endif()
 # One test in each direction at once
 target_compile_definitions(ncm_iperf PRIVATE PICO_IPV4_TCP_CONNECTIONS=2)
 
+# Main stack: 4 KB, all of SCRATCH_Y, which nothing else uses here. The
+# deepest printf path and the USB and IP stack interrupts nesting on top of
+# it need more than the default 2 KB (-fstack-usage, worst case).
+target_compile_definitions(ncm_iperf PRIVATE PICO_STACK_SIZE=0x1000)
+
 # Run from RAM instead of XIP flash
 #   cmake -DIPERF_COPY_TO_RAM=1 ...
 set(IPERF_COPY_TO_RAM 0 CACHE STRING "Run from RAM rather than XIP from flash")
