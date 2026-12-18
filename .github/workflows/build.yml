@@ -1,0 +1,92 @@
+# Builds every example for the Raspberry Pi Pico and Pico 2 and the Pimoroni
+# Tiny 2040 and Tiny 2350, when started from the Actions tab. One job per
+# board builds all the examples, so the toolchain is installed four times.
+#
+# ssh_server is built only to check it: it has no default password, and the
+# one given here is not for use.
+
+name: build
+
+# Manual only while the Actions allowance is used up; to run on every push
+# to main again, add:
+#   push:
+#     branches: [main]
+on:
+  workflow_dispatch:
+
+env:
+  PICO_SDK_VERSION: "2.3.1"
+
+jobs:
+  firmware:
+    name: firmware (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: pico
+            board: pico
+          - name: pico2
+            board: pico2
+          # One file for the 2 MB and 8 MB versions
+          - name: tiny2040
+            board: pimoroni_tiny2040_2mb
+          # The board header leaves out the active-low RGB LED
+          - name: tiny2350
+            board: pimoroni_tiny2350
+            flags: -DPICO_DEFAULT_LED_PIN_INVERTED=1
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        timeout-minutes: 15
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build \
+            gcc-arm-none-eabi libnewlib-arm-none-eabi \
+            libstdc++-arm-none-eabi-newlib build-essential
+
+      # mbedTLS is for ssh_client and ssh_server
+      - name: Fetch Pico SDK ${{ env.PICO_SDK_VERSION }} with mbedTLS
+        run: |
+          git clone --depth 1 --branch "$PICO_SDK_VERSION" \
+            https://github.com/raspberrypi/pico-sdk.git "$RUNNER_TEMP/pico-sdk"
+          git -C "$RUNNER_TEMP/pico-sdk" submodule update --init --depth 1 lib/mbedtls
+          echo "PICO_SDK_PATH=$RUNNER_TEMP/pico-sdk" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          # build <name> <example> [cmake options...]
+          build() {
+            name=$1 example=$2
+            shift 2
+            echo "::group::$name"
+            cmake -S "examples/$example" -B "build/$name" -G Ninja \
+              -DPICO_BOARD=${{ matrix.board }} "$@" ${{ matrix.flags }}
+            cmake --build "build/$name"
+            cp "build/$name/$example.uf2" "out/${name}_${{ matrix.name }}.uf2"
+            echo "::endgroup::"
+          }
+          mkdir -p out
+          build cdc_serial   cdc_serial
+          build hid_joystick hid_joystick
+          build msc_flash    msc_flash
+          build msc_disk     msc_disk
+          build ncm_raw      ncm_raw
+          build ncm_http     ncm_http
+          build ncm_http_telnet ncm_http -DHTTP_CONSOLE=telnet
+          build ncm_iperf    ncm_iperf
+          build ncm_ntp      ncm_ntp
+          build ncm_sockets  ncm_sockets
+          build ncm_webpage  ncm_webpage
+          build ssh_client   ssh_client
+          build ssh_server   ssh_server -DSSH_PASSWORD=ci-build-check-only
+          rm out/ssh_server_*.uf2
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware_${{ matrix.name }}
+          path: out/*.uf2
+          if-no-files-found: error

@@ -1,0 +1,17 @@
+build/
+
+# Any out-of-tree build directory, not just one called "build". CMake build
+# trees contain a picotool clone, which git reports as an embedded
+# repository and will happily add 2,000 files from if the directory happens
+# to be named something else - which is exactly what a throughput sweep
+# produces, one directory per configuration.
+build*/
+*-build/
+cmake-build*/
+*.uf2
+*.elf
+*.bin
+*.hex
+*.map
+.cache/
+compile_commands.json
