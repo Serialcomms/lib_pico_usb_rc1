@@ -1,5 +1,9 @@
 #!/bin/sh
 #
+# Copyright (c) 2026 Serialcomms (GitHub).
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
 # The SSH client against OpenSSH's sshd. Needs root (a TAP interface, a
 # test user, sshd) and openssh-server installed.
 #
