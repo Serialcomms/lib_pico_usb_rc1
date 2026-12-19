@@ -581,7 +581,11 @@ while (true) {
 * **Stack.** The handshake's elliptic-curve arithmetic runs on the
   caller's stack: about 1.9 KB below `usb_ncm_sshd_poll()` on Cortex-M0+.
   Raise the SDK's 2 KB default: `PICO_STACK_SIZE=0x1000`, which still fits
-  SCRATCH_Y.
+  SCRATCH_Y. Call the poll from the top of the main loop, so its depth and
+  the application's own are not added together. With stdio bound, a
+  `printf()` or `getchar()` moves console data of an open session itself
+  (about 1.5 KB at worst) but never accepts a connection or runs a
+  handshake: those wait for the poll.
 * **Timing.** The two elliptic-curve operations of a handshake block the
   thread running `usb_ncm_sshd_poll()` while they run; the IP stack and the
   USB interrupt carry on, as the poll does not hold the context's lock

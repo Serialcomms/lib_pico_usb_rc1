@@ -3,11 +3,13 @@
  *
  * SPDX-License-Identifier: BSD-3-Clause
  *
- * Pico SDK stdio driver on top of the SSH console. Output never waits,
- * since only usb_ncm_sshd_poll() encrypts and sends it. A blocking read
- * runs that poll itself, but only on the poll's core, outside interrupts
+ * Pico SDK stdio driver on top of the SSH console. Output never waits.
+ * A flush, and a read that finds nothing, move console data themselves
+ * (sshd_poll_console()), but only on the poll's core, outside interrupts
  * (so never from the IP stack's async context), and not from inside a
- * poll already: otherwise the input it waits for could never arrive.
+ * poll already: otherwise the input a read waits for could never arrive.
+ * Accepting a connection, its key exchange and login are left to
+ * usb_ncm_sshd_poll(), which the application calls from its own loop.
  */
 
 #include "usb_ncm_sshd.h"
@@ -25,7 +27,7 @@ static void poll_network_if_safe(void) {
     }
 
     polling = true;
-    usb_ncm_sshd_poll();
+    sshd_poll_console();
     polling = false;
 }
 
@@ -39,7 +41,7 @@ static void sshd_out_chars(const char *buf, int len) {
  * else the next poll sends it */
 static void sshd_out_flush(void) {
     if (sshd_on_poll_context()) {
-        usb_ncm_sshd_poll();
+        sshd_poll_console();
     }
 }
 

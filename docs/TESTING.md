@@ -149,19 +149,21 @@ It checks: the host key created on first start and the same key loaded
 after a restart, with `StrictHostKeyChecking=yes`; the fingerprint the
 client records against the server's own; password login and echo; 400
 lines of output through the 4 KB ring and the client's window; 3000 bytes
-of input through the 256-byte window; the `@libssh.org` key exchange name
+of input through the 256-byte window; output and a line of input through
+the stdio binding alone, with no `usb_ncm_sshd_poll()` while they move;
+the `@libssh.org` key exchange name
 and strict KEX; three wrong passwords disconnecting, each delayed (at
 least 1.3 s, timed in milliseconds, for three 0.5 s delays); a
 second connection refused while one is open; a silent client dropped at
 the login grace time; a logout from the device side ending with exit
 status 0; no protocol errors; AddressSanitizer and UBSan clean.
 The run uses shorter limits than the defaults (5 s grace, 0.5 s per
-failure). All 20 checks pass against OpenSSH. `build.sh` keeps the
+failure). All 22 checks pass against OpenSSH. `build.sh` keeps the
 mbedTLS library it builds in `$TMPDIR` and builds it again when
 `mbedtls_config.h`, the SDK or the compiler changes.
 
-Not covered there: the flash storage (`sshd_storage_flash.c`), the stdio
-binding, the console lock between cores, and the time the elliptic-curve
+Not covered there: the flash storage (`sshd_storage_flash.c`), the
+console lock between cores, and the time the elliptic-curve
 operations take on the chips.
 
 ## iPerf endpoint against iperf 2

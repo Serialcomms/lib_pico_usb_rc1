@@ -27,6 +27,7 @@
 #include "ipv4_tcp.h"
 
 #include "async_context_fake.h"
+#include "pico/stdio/driver.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -247,6 +248,70 @@ static void console_flood(void) {
     flood_next = -1;
 }
 
+/* ------------------------------------------------------------------------- */
+/* The console through the Pico stdio driver                                 */
+/* ------------------------------------------------------------------------- */
+
+#define STDIO_LINES         40
+#define STDIO_WAIT_MS       10000u
+
+static stdio_driver_t *stdio_driver;
+
+void stdio_set_driver_enabled(stdio_driver_t *driver, bool enabled) {
+    stdio_driver = enabled ? driver : NULL;
+}
+
+/* As printf() does: write, then flush */
+static void stdio_print(const char *text) {
+    stdio_driver->out_chars(text, (int) strlen(text));
+    stdio_driver->out_flush();
+}
+
+/* A line typed by the client, read through the driver alone, as a
+ * getchar() loop deep in an application would */
+static bool stdio_read_line(char *line, size_t size) {
+    uint32_t give_up = wall_ms() + STDIO_WAIT_MS;
+    size_t len = 0;
+    char c;
+
+    while ((int32_t) (wall_ms() - give_up) < 0) {
+        network_poll(2);
+        while (stdio_driver->in_chars(&c, 1) == 1) {
+            if (c == '\r' || c == '\n') {
+                line[len] = '\0';
+                return true;
+            }
+            if (len < size - 1) {
+                line[len++] = (char) toupper((unsigned char) c);
+            }
+        }
+    }
+
+    return false;
+}
+
+/* STDIO: output and one line of input through the stdio driver, with no
+ * usb_ncm_sshd_poll() until it is done. They only arrive if the driver
+ * moves console data itself. */
+static void console_stdio(void) {
+    char text[64];
+
+    for (int i = 0; i < STDIO_LINES; i++) {
+        snprintf(text, sizeof text, "stdio %02d through out_chars and out_flush\r\n", i);
+        stdio_print(text);
+    }
+    stdio_print("ECHO: stdio output done\r\n> ");
+
+    if (!stdio_read_line(text, sizeof text)) {
+        stdio_print("\r\nstdio read timed out\r\n> ");
+        return;
+    }
+
+    stdio_print("\r\nECHO: STDIO IN ");
+    stdio_print(text);
+    stdio_print("\r\n> ");
+}
+
 /* Echo each key; at CR, send the line back in capitals */
 static void console_echo(void) {
     static char line[128];
@@ -272,6 +337,12 @@ static void console_echo(void) {
                 console_print("bye\r\n");
                 usb_ncm_sshd_logout();
                 line_len = 0;
+                continue;
+            }
+            if (strcmp(line, "STDIO") == 0) {
+                console_print("\r\n");
+                line_len = 0;
+                console_stdio();
                 continue;
             }
             if (strcmp(line, "FLOOD") == 0) {
@@ -339,7 +410,7 @@ int main(int argc, char **argv) {
 
     sshd_sha256((const uint8_t *) password, sizeof password - 1, password_sha256);
 
-    if (!usb_ncm_sshd_init(&config)) {
+    if (!usb_ncm_sshd_init(&config) || !usb_ncm_sshd_stdio_init() || stdio_driver == NULL) {
         fprintf(stderr, "harness: usb_ncm_sshd_init failed\n");
         return 1;
     }

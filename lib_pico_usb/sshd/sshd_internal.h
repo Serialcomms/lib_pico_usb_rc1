@@ -81,4 +81,8 @@ bool sshd_storage_write(const uint8_t record[SSHD_STORAGE_SIZE]);
  * the thread that runs usb_ncm_sshd_poll() */
 bool sshd_on_poll_context(void);
 
+/* usb_ncm_sshd_poll() limited to console data in an open session: no
+ * accept, key exchange or login, so none of their stack depth */
+void sshd_poll_console(void);
+
 #endif /* SSHD_INTERNAL_H */

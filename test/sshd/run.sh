@@ -141,6 +141,11 @@ STRICT=yes session FLOOD
 LINES=$(grep -c "^flood [0-9][0-9][0-9] " "$WORK/session.out")
 [ "$LINES" = 400 ] && pass "400 lines of output through a 4 KB ring and the client's window" || fail "flood: $LINES of 400 lines" "$WORK/session.out"
 
+STRICT=yes session STDIO "typed via stdio"
+LINES=$(grep -c "^stdio [0-9][0-9] through" "$WORK/session.out")
+[ "$LINES" = 40 ] && pass "40 lines through the stdio driver alone" || fail "stdio output: $LINES of 40 lines" "$WORK/session.out"
+grep -q "ECHO: STDIO IN TYPED VIA STDIO" "$WORK/session.out" && pass "input read through the stdio driver alone" || fail "stdio input" "$WORK/session.out"
+
 LONG=$(head -c 3000 /dev/zero | tr '\0' x)
 STRICT=yes session "$LONG"
 grep -q "ECHO: XXXX" "$WORK/session.out" && pass "3000 bytes of input through a 256-byte window" || fail "long input" "$WORK/session.out"
