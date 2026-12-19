@@ -1,11 +1,12 @@
 # Testing
 
-Four checks run without a board, from the repository root:
+Five checks run without a board, from the repository root:
 
 ```sh
 test/syntax_check.sh ~/pico-sdk     # clang, Cortex-M0+ and Cortex-M33, -Wall -Wextra
 test/host/run.sh ~/pico-sdk         # PC build with a simulated controller
 sudo test/sshd/run.sh ~/pico-sdk    # the SSH server against real SSH clients
+sudo test/ssh/run.sh ~/pico-sdk     # the SSH client against OpenSSH's sshd
 sudo test/iperf/run.sh              # ncm_iperf's endpoint against iperf 2
 ```
 
@@ -18,8 +19,9 @@ from lib_pico_ipv4's own test suite; `test/iperf` uses the same files.
 
 The host tests cover the USB layer, the telnet console's helpers and
 `ncm_http`'s HTTP logic. The IP stack's own host test suite, which its
-conformance documents cite, is not part of this repository; `test/sshd`
-and `test/iperf` run the stack's core and TCP against real clients.
+conformance documents cite, is not part of this repository; `test/sshd`,
+`test/ssh` and `test/iperf` run the stack's core and TCP against real
+peers.
 
 The host tests use the default compile-time options, except
 `PICO_USB_MSC_RECONNECT_MS=1000`, and build once; test other non-default
@@ -110,11 +112,10 @@ as the host.
   handed out in pieces across the header/body seam; refused writes; page
   truncation; finite connection slots returned when a client vanishes.
 
-Not covered, since the simulator has no TCP peer: `ncm_http`'s TCP side,
-the telnet TCP side (`usb_ncm_telnet.c`) and the SSH client
-(`usb_ncm_ssh.c`). All three are tested on hardware instead, on
-lib_pico_ipv4 on Ubuntu (Tiny 2350). The SSH server
-has its own test, below. Also not covered: the RP2040-E15 workaround (the
+Not covered, since the simulator has no TCP peer: `ncm_http`'s TCP side
+and the telnet TCP side (`usb_ncm_telnet.c`). Both are tested on hardware
+instead, on lib_pico_ipv4 on Ubuntu (Tiny 2350). The SSH server and client
+have their own tests, below. Also not covered: the RP2040-E15 workaround (the
 harness builds without `PICO_RP2040`) and the double-buffered OUT resync
 (the simulated controller always fills buffers in turn). On hardware,
 `out_buffer_resyncs` in `usb_device_get_stats()` should stay 0.
@@ -168,6 +169,24 @@ mbedTLS library it builds in `$TMPDIR` and builds it again when
 Not covered there: the flash storage (`sshd_storage_flash.c`), the
 console lock between cores, and the time the elliptic-curve
 operations take on the chips.
+
+## SSH client against OpenSSH's sshd
+
+`test/ssh/run.sh` builds the client's source with the same pieces as
+`test/sshd` (its stubs, async context and mbedTLS library) and runs it on
+a TAP interface (192.168.77.2) against OpenSSH's `sshd` on the host side
+(192.168.77.1, port 2222), started with its own configuration: password
+login only, ECDSA, RSA and Ed25519 host keys (the client trusts the ECDSA
+one; the server announces all three after login) and a banner of about
+1.2 KB. A user `picossh` is created for the run and removed at the end.
+Needs root and `openssh-server`.
+
+It checks: a command's output and exit status; 168 KB of output
+(`seq 1 30000`) received intact through the 4 KB window; 20000 bytes of
+input, compared by the server's `sha256sum`; a shell on a pty, its output
+and exit status; an unknown host key and a wrong password refused; a 3 KB
+banner, over `PICO_USB_NCM_SSH_MAX_PACKET`, refused cleanly; AddressSanitizer
+and UBSan clean. All 11 checks pass against OpenSSH 9.6.
 
 ## iPerf endpoint against iperf 2
 

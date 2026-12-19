@@ -60,17 +60,26 @@
 #define SSH_AES_BLOCK           16u
 #define SSH_CIPHER_KEY_LEN      16u
 
-/* Largest packet we accept: packet_length, which excludes its own field */
-#define SSH_MAX_PACKET          8192u
+/* Largest packet we accept: packet_length, which excludes its own field.
+ * The channel's packets are kept below it by what we advertise; the
+ * largest others from OpenSSH are a banner, KEXINIT (about 1.1 KB) and
+ * the host keys announced after login (about 0.6 KB). */
+#define SSH_MAX_PACKET          PICO_USB_NCM_SSH_MAX_PACKET
+#define SSH_CHANNEL_MAX_PACKET  (SSH_MAX_PACKET - 64u)  /* what we advertise */
 #define SSH_WIRE_IN_SIZE        (SSH_MAX_PACKET + 4u + SSH_MAC_LEN + 64u)
-#define SSH_WIRE_OUT_SIZE       12288u
-#define SSH_TX_PLAIN_SIZE       (SSH_MAX_PACKET + 4u + 16u)
-#define SSH_MAX_CHUNK           2048u   /* channel data per CHANNEL_DATA we send */
-#define SSH_CHANNEL_MAX_PACKET  4096u   /* what we advertise as our maximum */
-#define SSH_KEXINIT_MAX         2048u
+
+/* Payloads we build: channel data in pieces of SSH_MAX_CHUNK, and the user
+ * name, password and command, which must fit with their headers */
+#define SSH_MAX_CHUNK           1024u
+#define SSH_TX_PAYLOAD_MAX      (SSH_MAX_CHUNK + 64u)
+
+/* Packets queued for TCP: room for two of the largest we build, length,
+ * padding and MAC included, and more than TCP's send buffer takes at once */
+#define SSH_TX_PACKET_MAX       (4u + 1u + SSH_TX_PAYLOAD_MAX + 2u * SSH_AES_BLOCK + SSH_MAC_LEN)
+#define SSH_WIRE_OUT_SIZE       3072u
+
 #define SSH_VERSION_MAX         255u
 #define SSH_KMPINT_MAX          40u     /* 4 bytes of length, 0x00, 32 bytes */
-#define SSH_HASH_SCRATCH        3072u
 #define SSH_DEFAULT_TIMEOUT_MS  30000u
 #define SSH_DEFAULT_PORT        22u
 #define SSH_RX_SIZE             PICO_USB_NCM_SSH_RX_BUFFER_SIZE
@@ -125,15 +134,16 @@ typedef enum {
     STAGE_FAILED,
 } ssh_stage_t;
 
-/* Large buffers kept apart from the small state so that a reset is cheap */
+_Static_assert(SSH_MAX_PACKET >= 1536u, "PICO_USB_NCM_SSH_MAX_PACKET: a server KEXINIT needs about 1.1 KB");
+_Static_assert(SSH_WIRE_OUT_SIZE >= 2u * SSH_TX_PACKET_MAX, "wire_out holds two packets");
+
+/* Large buffers kept apart from the small state so that a reset is cheap.
+ * Packets are decrypted in place in wire_in and built, MACed and encrypted
+ * in place in wire_out. */
 static uint8_t wire_in[SSH_WIRE_IN_SIZE];
 static uint8_t wire_out[SSH_WIRE_OUT_SIZE];
-static uint8_t tx_plain[SSH_TX_PLAIN_SIZE];   /* payload scratch, built by callers */
-static uint8_t pkt_plain[SSH_TX_PLAIN_SIZE];  /* packet being built by send_payload */
-static uint8_t rx_plain[SSH_TX_PLAIN_SIZE];
+static uint8_t tx_plain[SSH_TX_PAYLOAD_MAX];  /* payload scratch, built by callers */
 static uint8_t kexinit_c[256];
-static uint8_t kexinit_s[SSH_KEXINIT_MAX];
-static uint8_t h_scratch[SSH_HASH_SCRATCH];
 static uint8_t rx_ring[SSH_RX_SIZE];
 
 /* Written by the received callback, in the async context; emptied by the
@@ -162,7 +172,7 @@ static struct {
     char server_version[SSH_VERSION_MAX + 1];
     size_t server_version_len;
     size_t kexinit_c_len;
-    size_t kexinit_s_len;
+    mbedtls_sha256_context hash;    /* exchange hash, fed from the server's KEXINIT on */
     bool skip_next_packet;      /* the server's guessed KEX packet, if wrong */
     bool out_encrypted;
     bool in_encrypted;
@@ -498,10 +508,9 @@ static void wipe_secrets(void) {
     ssh.kmpint_len = 0;
     ssh.have_session_id = false;
 
-    mbedtls_platform_zeroize(h_scratch, sizeof h_scratch);
+    mbedtls_sha256_free(&ssh.hash);
     mbedtls_platform_zeroize(tx_plain, sizeof tx_plain);
-    mbedtls_platform_zeroize(pkt_plain, sizeof pkt_plain);
-    mbedtls_platform_zeroize(rx_plain, sizeof rx_plain);
+    mbedtls_platform_zeroize(wire_in, sizeof wire_in);
 }
 
 /* Into STAGE_CLOSED or STAGE_FAILED: nothing more is sent or read */
@@ -659,9 +668,19 @@ static tcp_events_t take_tcp_events(void) {
 /* Sending                                                                   */
 /* ------------------------------------------------------------------------- */
 
-/* Builds one packet around payload, encrypts it once the keys are in, and
- * appends it to wire_out. Returns false, with nothing sent or advanced, if
- * the packet does not fit. */
+/* The MAC over the plaintext packet appended, then the packet encrypted */
+static bool encrypt_in_place(uint8_t *packet, size_t total) {
+    if (!hmac_sha256(ssh.out_mac_key, ssh.out_seq, packet, total, packet + total)) {
+        return false;
+    }
+    mbedtls_aes_crypt_ctr(&ssh.out_aes, total, &ssh.out_stream_off, ssh.out_counter,
+                          ssh.out_stream, packet, packet);
+    return true;
+}
+
+/* Builds one packet around payload at the end of wire_out, and MACs and
+ * encrypts it there once the keys are in. Returns false, with nothing sent
+ * or advanced, if the packet does not fit. */
 static bool send_payload(const uint8_t *payload, size_t len) {
     size_t block = ssh.out_encrypted ? SSH_AES_BLOCK : 8;
     size_t pad = block - ((5 + len) % block);
@@ -677,27 +696,21 @@ static bool send_payload(const uint8_t *payload, size_t len) {
         return false;
     }
 
-    pkt_plain[0] = (uint8_t) (packet_len >> 24);
-    pkt_plain[1] = (uint8_t) (packet_len >> 16);
-    pkt_plain[2] = (uint8_t) (packet_len >> 8);
-    pkt_plain[3] = (uint8_t) packet_len;
-    pkt_plain[4] = (uint8_t) pad;
-    memcpy(pkt_plain + 5, payload, len);
-    random_bytes(pkt_plain + 5 + len, pad);
+    uint8_t *packet = wire_out + ssh.wire_out_len;
+    packet[0] = (uint8_t) (packet_len >> 24);
+    packet[1] = (uint8_t) (packet_len >> 16);
+    packet[2] = (uint8_t) (packet_len >> 8);
+    packet[3] = (uint8_t) packet_len;
+    packet[4] = (uint8_t) pad;
+    memcpy(packet + 5, payload, len);
+    random_bytes(packet + 5 + len, pad);
 
-    uint8_t *dst = wire_out + ssh.wire_out_len;
-    if (ssh.out_encrypted) {
-        if (!hmac_sha256(ssh.out_mac_key, ssh.out_seq, pkt_plain, total, dst + total)) {
-            fail("MAC computation failed");
-            return false;
-        }
-        mbedtls_aes_crypt_ctr(&ssh.out_aes, total, &ssh.out_stream_off, ssh.out_counter,
-                              ssh.out_stream, pkt_plain, dst);
-        ssh.wire_out_len += total + mac;
-    } else {
-        memcpy(dst, pkt_plain, total);
-        ssh.wire_out_len += total;
+    if (ssh.out_encrypted && !encrypt_in_place(packet, total)) {
+        mbedtls_platform_zeroize(packet, total);
+        fail("MAC computation failed");
+        return false;
     }
+    ssh.wire_out_len += total + mac;
     ssh.out_seq++;
     return true;
 }
@@ -725,27 +738,28 @@ static void flush_output(void) {
 
 /* RFC 4253 section 7.2: K1 = HASH(K || H || letter || session_id) */
 static void derive(uint8_t letter, uint8_t *out, size_t n) {
-    wbuf_t w;
-
-    w_init(&w, h_scratch, SSH_HASH_SCRATCH);
-    w_bytes(&w, ssh.kmpint, ssh.kmpint_len);
-    w_bytes(&w, ssh.exchange_hash, 32);
-    w_u8(&w, letter);
-    w_bytes(&w, ssh.session_id, 32);
-
+    mbedtls_sha256_context sha;
     uint8_t block[32];
-    sha256_of(h_scratch, w.len, block);
+
+    mbedtls_sha256_init(&sha);
+    mbedtls_sha256_starts(&sha, 0);
+    mbedtls_sha256_update(&sha, ssh.kmpint, ssh.kmpint_len);
+    mbedtls_sha256_update(&sha, ssh.exchange_hash, 32);
+    mbedtls_sha256_update(&sha, &letter, 1);
+    mbedtls_sha256_update(&sha, ssh.session_id, 32);
+    mbedtls_sha256_finish(&sha, block);
+    mbedtls_sha256_free(&sha);
+
     memcpy(out, block, n);
     mbedtls_platform_zeroize(block, sizeof block);
 }
 
-/* Once the keys are derived, nothing that gave them is needed: K, the
- * scratch copy of K || H, H itself, and the ephemeral ECDH key. The
+/* Once the keys are derived, nothing that gave them is needed: K, H
+ * itself, and the ephemeral ECDH key. The
  * session id stays, for a later key exchange. */
 static void forget_key_exchange(void) {
     mbedtls_platform_zeroize(ssh.kmpint, sizeof ssh.kmpint);
     ssh.kmpint_len = 0;
-    mbedtls_platform_zeroize(h_scratch, sizeof h_scratch);
     mbedtls_platform_zeroize(ssh.exchange_hash, sizeof ssh.exchange_hash);
     mbedtls_ecdh_free(&ssh.ecdh);
     mbedtls_ecdh_init(&ssh.ecdh);
@@ -810,18 +824,30 @@ static bool send_kexinit(void) {
     return send_payload(kexinit_c, w.len);
 }
 
+/* One RFC 4251 string into the exchange hash: length, then the bytes */
+static void hash_str(const uint8_t *p, size_t n) {
+    uint8_t len[4] = { (uint8_t) (n >> 24), (uint8_t) (n >> 16), (uint8_t) (n >> 8), (uint8_t) n };
+
+    mbedtls_sha256_update(&ssh.hash, len, sizeof len);
+    mbedtls_sha256_update(&ssh.hash, p, n);
+}
+
+/* H starts with both versions and both KEXINITs, all known once the
+ * server's KEXINIT is in: hashing them now means neither KEXINIT is kept */
+static void start_exchange_hash(const uint8_t *kexinit_s, size_t kexinit_s_len) {
+    mbedtls_sha256_init(&ssh.hash);
+    mbedtls_sha256_starts(&ssh.hash, 0);
+    hash_str((const uint8_t *) SSH_CLIENT_VERSION, strlen(SSH_CLIENT_VERSION));
+    hash_str((const uint8_t *) ssh.server_version, ssh.server_version_len);
+    hash_str(kexinit_c, ssh.kexinit_c_len);
+    hash_str(kexinit_s, kexinit_s_len);
+}
+
 /* Parses the server's KEXINIT and checks that it offers our algorithms */
 static bool handle_kexinit(const uint8_t *p, size_t n) {
     rbuf_t r;
     size_t len[10];
     const uint8_t *lists[10];
-
-    if (n > SSH_KEXINIT_MAX) {
-        fail("server KEXINIT too large");
-        return false;
-    }
-    memcpy(kexinit_s, p, n);
-    ssh.kexinit_s_len = n;
 
     r_init(&r, p, n);
     r_skip(&r, 1 + 16);                /* message number and cookie */
@@ -855,6 +881,7 @@ static bool handle_kexinit(const uint8_t *p, size_t n) {
                            list_first_is(lists[1], len[1], SSH_HOSTKEY_NAME))) {
         ssh.skip_next_packet = true;
     }
+    start_exchange_hash(p, n);
     return true;
 }
 
@@ -1028,22 +1055,12 @@ static bool compute_shared_secret(const uint8_t *q_s) {
 /* Exchange hash H over everything both sides sent; the first one is also
  * the session id */
 static bool compute_exchange_hash(const uint8_t *k_s, size_t k_s_len, const uint8_t *q_s) {
-    wbuf_t h;
-
-    w_init(&h, h_scratch, SSH_HASH_SCRATCH);
-    w_cstr(&h, SSH_CLIENT_VERSION);
-    w_str(&h, ssh.server_version, ssh.server_version_len);
-    w_str(&h, kexinit_c, ssh.kexinit_c_len);
-    w_str(&h, kexinit_s, ssh.kexinit_s_len);
-    w_str(&h, k_s, k_s_len);
-    w_str(&h, ssh.q_c, 32);
-    w_str(&h, q_s, 32);
-    w_bytes(&h, ssh.kmpint, ssh.kmpint_len);
-    if (!h.ok) {
-        fail("internal error (H)");
-        return false;
-    }
-    sha256_of(h_scratch, h.len, ssh.exchange_hash);
+    hash_str(k_s, k_s_len);
+    hash_str(ssh.q_c, 32);
+    hash_str(q_s, 32);
+    mbedtls_sha256_update(&ssh.hash, ssh.kmpint, ssh.kmpint_len);
+    mbedtls_sha256_finish(&ssh.hash, ssh.exchange_hash);
+    mbedtls_sha256_free(&ssh.hash);
     if (!ssh.have_session_id) {
         memcpy(ssh.session_id, ssh.exchange_hash, 32);
         ssh.have_session_id = true;
@@ -1408,9 +1425,8 @@ static void on_service_accept(uint8_t msg) {
     w_u8(&w, 0);
     w_cstr(&w, ssh.cfg.password);
     sent = w.ok && send_payload(tx_plain, w.len);
-    /* The password stays only in the encrypted copy in wire_out */
+    /* The password stays only in the encrypted packet in wire_out */
     mbedtls_platform_zeroize(tx_plain, w.len);
-    mbedtls_platform_zeroize(pkt_plain, sizeof pkt_plain);
     if (!sent) {
         fail("output buffer full");
         return;
@@ -1559,6 +1575,24 @@ static void handle_version(void) {
     }
 }
 
+/* The packet at the start of wire_in decrypted where it lies, and its MAC
+ * checked. False, with the connection failed, if the MAC does not match. */
+static bool decrypt_in_place(uint32_t packet_len) {
+    uint8_t expect[32];
+
+    mbedtls_aes_crypt_ctr(&ssh.in_aes, 4 + packet_len, &ssh.in_stream_off, ssh.in_counter,
+                          ssh.in_stream, wire_in, wire_in);
+    if (!hmac_sha256(ssh.in_mac_key, ssh.in_seq, wire_in, 4 + packet_len, expect)) {
+        fail("MAC computation failed");
+        return false;
+    }
+    if (!mac_equal(expect, wire_in + 4 + packet_len, SSH_MAC_LEN)) {
+        fail("MAC check failed");
+        return false;
+    }
+    return true;
+}
+
 /* Parses as many complete packets as wire_in holds */
 static void process_input(void) {
     if (ssh.stage == STAGE_VERSION) {
@@ -1602,33 +1636,21 @@ static void process_input(void) {
             return;                    /* wait for the rest */
         }
 
-        if (ssh.in_encrypted) {
-            mbedtls_aes_crypt_ctr(&ssh.in_aes, 4 + packet_len, &ssh.in_stream_off, ssh.in_counter,
-                                  ssh.in_stream, wire_in, rx_plain);
-            uint8_t expect[32];
-            if (!hmac_sha256(ssh.in_mac_key, ssh.in_seq, rx_plain, 4 + packet_len, expect)) {
-                fail("MAC computation failed");
-                return;
-            }
-            if (!mac_equal(expect, wire_in + 4 + packet_len, SSH_MAC_LEN)) {
-                fail("MAC check failed");
-                return;
-            }
-        } else {
-            memcpy(rx_plain, wire_in, 4 + packet_len);
+        if (ssh.in_encrypted && !decrypt_in_place(packet_len)) {
+            return;
         }
-
-        memmove(wire_in, wire_in + total, ssh.wire_in_len - total);
-        ssh.wire_in_len -= total;
         ssh.in_seq++;
 
-        size_t padding = rx_plain[4];
+        size_t padding = wire_in[4];
         if (padding < 4 || padding + 1u > packet_len) {
             fail("bad padding in packet from server");
             return;
         }
-        size_t payload_len = packet_len - 1 - padding;
-        handle_packet(rx_plain + 5, payload_len);
+        handle_packet(wire_in + 5, packet_len - 1 - padding);
+
+        /* Only now: the payload was read where it lies */
+        memmove(wire_in, wire_in + total, ssh.wire_in_len - total);
+        ssh.wire_in_len -= total;
     }
 }
 

@@ -41,6 +41,10 @@
  *   channel       one session channel: exec (a command) or shell (with a
  *                 pseudo-terminal of 80x24)
  *
+ * The command, and the user name and password together, must each fit in
+ * about 1 KB. Packets from the server may be up to
+ * PICO_USB_NCM_SSH_MAX_PACKET (2 KB): raise it for a long login banner.
+ *
  * Not supported: public-key and keyboard-interactive authentication, port
  * forwarding, SFTP and SCP, agent forwarding, X11, and rekeying (below). Any
  * server that offers only the algorithms above, and accepts password logins,
@@ -94,6 +98,14 @@ extern "C" {
  * reading them. Also the channel's receive window. */
 #ifndef PICO_USB_NCM_SSH_RX_BUFFER_SIZE
 #define PICO_USB_NCM_SSH_RX_BUFFER_SIZE 4096
+#endif
+
+/* Largest packet accepted from the server (its packet_length). The
+ * channel's packets are kept below it; the others from OpenSSH are under
+ * about 1.2 KB, a long login banner excepted: raise this for a server
+ * whose banner is longer. Costs this much RAM, once. */
+#ifndef PICO_USB_NCM_SSH_MAX_PACKET
+#define PICO_USB_NCM_SSH_MAX_PACKET 2048
 #endif
 
 typedef enum {
