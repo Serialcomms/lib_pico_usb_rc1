@@ -356,6 +356,14 @@ static bool list_first_is(const uint8_t *list, size_t n, const char *name) {
 /* Crypto helpers                                                            */
 /* ------------------------------------------------------------------------- */
 
+/* As in the server (sshd_crypto.c): reseeds come from usb_ncm_ssh_poll()
+ * after this many requests, so none runs below usb_ncm_ssh_write(); the
+ * DRBG's own reseed is only a safety net */
+#define RESEED_AFTER_REQUESTS   4096u
+#define SAFETY_RESEED_INTERVAL  (16 * (int) RESEED_AFTER_REQUESTS)
+
+static uint32_t drbg_requests;          /* since the last reseed */
+
 static bool ensure_drbg(void) {
     static const char personal[] = "pico_usb_ncm_ssh";
 
@@ -365,7 +373,9 @@ static bool ensure_drbg(void) {
         drbg_ready = mbedtls_ctr_drbg_seed(&drbg, mbedtls_entropy_func, &entropy,
                                            (const unsigned char *) personal,
                                            sizeof personal - 1) == 0;
-        if (!drbg_ready) {
+        if (drbg_ready) {
+            mbedtls_ctr_drbg_set_reseed_interval(&drbg, SAFETY_RESEED_INTERVAL);
+        } else {
             mbedtls_ctr_drbg_free(&drbg);
             mbedtls_entropy_free(&entropy);
         }
@@ -373,11 +383,20 @@ static bool ensure_drbg(void) {
     return drbg_ready;
 }
 
+static void reseed_if_due(void) {
+    if (drbg_ready && drbg_requests >= RESEED_AFTER_REQUESTS
+        && mbedtls_ctr_drbg_reseed(&drbg, NULL, 0) == 0) {
+        drbg_requests = 0;
+    }
+}
+
 static int rng_adapter(void *p, unsigned char *out, size_t n) {
+    drbg_requests++;
     return mbedtls_ctr_drbg_random(p, out, n);
 }
 
 static void random_bytes(uint8_t *out, size_t n) {
+    drbg_requests++;
     mbedtls_ctr_drbg_random(&drbg, out, n);
 }
 
@@ -1694,6 +1713,7 @@ void usb_ncm_ssh_poll(void) {
     if (finished()) {
         return;
     }
+    reseed_if_due();
     if (ssh.stage != STAGE_OPEN && (now_ms() - ssh.started_ms) > ssh.cfg.handshake_timeout_ms) {
         fail("timed out");
         return;

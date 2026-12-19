@@ -31,6 +31,11 @@ void sshd_random(uint8_t *out, size_t n);
  * own periodic reseed cannot fall inside the key exchange's elliptic-curve
  * work, the deepest path in the server (usb_ncm_sshd.h, STACK) */
 void sshd_rng_reseed(void);
+
+/* Reseed if enough requests have been served since the last one; from
+ * usb_ncm_sshd_poll() only, never below a packet write */
+void sshd_rng_reseed_if_due(void);
+
 mbedtls_ctr_drbg_context *sshd_drbg(void);
 
 void sshd_sha256(const uint8_t *d, size_t n, uint8_t out[32]);

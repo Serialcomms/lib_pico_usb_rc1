@@ -118,7 +118,7 @@ done
 echo "== build"
 # Shorter limits than the defaults (30 s grace, 1 s per failure), still in
 # the same proportion: three failures fit well inside the grace time
-OUT="$HARNESS" EXTRA_CFLAGS="-DPICO_USB_NCM_SSHD_LOGIN_GRACE_MS=5000 -DPICO_USB_NCM_SSHD_AUTH_DELAY_MS=500" \
+OUT="$HARNESS" EXTRA_CFLAGS="-DPICO_USB_NCM_SSHD_LOGIN_GRACE_MS=5000 -DPICO_USB_NCM_SSHD_AUTH_DELAY_MS=500 -DSSHD_RESEED_AFTER_REQUESTS=16" \
     "$HERE/build.sh" "$SDK" >/dev/null || exit 1
 tap_up
 
@@ -246,6 +246,12 @@ grep -h "harness: connections" "$WORK"/harness*.log | sed 's/^/  /'
 [ "$(stat_sum auth_failures)" = 3 ] && pass "3 wrong passwords counted" || fail "auth_failures $(stat_sum auth_failures)"
 [ "$(stat_sum refused)" = 1 ] && pass "1 refused connection counted" || fail "refused $(stat_sum refused)"
 [ "$(stat_sum protocol_errors)" = 0 ] && pass "no protocol errors" || fail "protocol errors $(stat_sum protocol_errors)"
+# Reseeds every 16 DRBG requests here; handshakes alone give one per connection at most
+[ "$(stat_sum reseeds)" -gt "$(stat_sum connections)" ] \
+    && pass "periodic reseeds ($(stat_sum reseeds) for $(stat_sum connections) connections)" \
+    || fail "reseeds $(stat_sum reseeds) for $(stat_sum connections) connections"
+[ "$(stat_sum reseeds_outside_poll)" = 0 ] && pass "no reseed outside the poll, stdio included" \
+    || fail "reseeds_outside_poll $(stat_sum reseeds_outside_poll)"
 if grep -q "ERROR: AddressSanitizer\|runtime error" "$WORK"/harness*.log; then
     fail "sanitizer report" "$WORK/harness1.log"
 else

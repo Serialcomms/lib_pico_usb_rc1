@@ -172,7 +172,8 @@ void usb_ncm_sshd_host_key_fingerprint(char *buf);
  * poll's core, a flush and a blocking read move console data of an open
  * session themselves; a new connection, its key exchange and login still
  * need usb_ncm_sshd_poll() from the application's loop, so a printf() deep
- * in the application never runs the key exchange on its stack. */
+ * in the application never runs the key exchange, or a reseed of the
+ * random generator, on its stack. */
 bool usb_ncm_sshd_stdio_init(void);
 
 #ifdef __cplusplus

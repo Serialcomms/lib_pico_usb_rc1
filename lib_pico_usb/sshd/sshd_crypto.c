@@ -15,9 +15,19 @@
 
 #include "sshd_codec.h"
 
+/* Reseeds come from usb_ncm_sshd_poll() after this many requests
+ * (sshd_rng_reseed_if_due()), so none runs below a packet write, which a
+ * printf() on the console can reach. The DRBG's own reseed, inside a
+ * request, is left only as a safety net at a much longer interval. */
+#ifndef SSHD_RESEED_AFTER_REQUESTS     /* test/sshd sets a small value */
+#define SSHD_RESEED_AFTER_REQUESTS 4096u
+#endif
+#define SAFETY_RESEED_INTERVAL  (16 * (int) SSHD_RESEED_AFTER_REQUESTS)
+
 static mbedtls_entropy_context entropy;
 static mbedtls_ctr_drbg_context drbg;
 static bool drbg_seeded;
+static uint32_t requests;               /* since the last reseed */
 
 bool sshd_rng_ready(void) {
     static const char personal[] = "pico_usb_ncm_sshd";
@@ -31,7 +41,9 @@ bool sshd_rng_ready(void) {
     drbg_seeded = mbedtls_ctr_drbg_seed(&drbg, mbedtls_entropy_func, &entropy,
                                         (const unsigned char *) personal, sizeof personal - 1) == 0;
 
-    if (!drbg_seeded) {
+    if (drbg_seeded) {
+        mbedtls_ctr_drbg_set_reseed_interval(&drbg, SAFETY_RESEED_INTERVAL);
+    } else {
         mbedtls_ctr_drbg_free(&drbg);
         mbedtls_entropy_free(&entropy);
     }
@@ -40,15 +52,25 @@ bool sshd_rng_ready(void) {
 }
 
 int sshd_rng(void *context, unsigned char *out, size_t n) {
+    requests++;
     return mbedtls_ctr_drbg_random(context, out, n);
 }
 
 void sshd_random(uint8_t *out, size_t n) {
+    requests++;
     mbedtls_ctr_drbg_random(&drbg, out, n);
 }
 
 void sshd_rng_reseed(void) {
-    (void) mbedtls_ctr_drbg_reseed(&drbg, NULL, 0);
+    if (drbg_seeded && mbedtls_ctr_drbg_reseed(&drbg, NULL, 0) == 0) {
+        requests = 0;
+    }
+}
+
+void sshd_rng_reseed_if_due(void) {
+    if (requests >= SSHD_RESEED_AFTER_REQUESTS) {
+        sshd_rng_reseed();
+    }
 }
 
 mbedtls_ctr_drbg_context *sshd_drbg(void) {

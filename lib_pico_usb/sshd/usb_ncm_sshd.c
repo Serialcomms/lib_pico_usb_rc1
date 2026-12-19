@@ -1711,6 +1711,7 @@ void usb_ncm_sshd_poll(void) {
     }
 
     poll_running = true;
+    sshd_rng_reseed_if_due();
     take_events();
     if (conn.stage != STAGE_IDLE) {
         connection_poll();

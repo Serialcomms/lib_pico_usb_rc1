@@ -156,9 +156,12 @@ and strict KEX; three wrong passwords disconnecting, each delayed (at
 least 1.3 s, timed in milliseconds, for three 0.5 s delays); a
 second connection refused while one is open; a silent client dropped at
 the login grace time; a logout from the device side ending with exit
-status 0; no protocol errors; AddressSanitizer and UBSan clean.
+status 0; no protocol errors; random generator reseeds made every 16
+requests, all from `usb_ncm_sshd_poll()` and none from a write or the
+stdio binding (counted through `--wrap=mbedtls_entropy_func`);
+AddressSanitizer and UBSan clean.
 The run uses shorter limits than the defaults (5 s grace, 0.5 s per
-failure). All 22 checks pass against OpenSSH. `build.sh` keeps the
+failure, a reseed every 16 rather than 4096 requests). All 24 checks pass against OpenSSH. `build.sh` keeps the
 mbedTLS library it builds in `$TMPDIR` and builds it again when
 `mbedtls_config.h`, the SDK or the compiler changes.
 

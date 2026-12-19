@@ -584,8 +584,9 @@ while (true) {
   SCRATCH_Y. Call the poll from the top of the main loop, so its depth and
   the application's own are not added together. With stdio bound, a
   `printf()` or `getchar()` moves console data of an open session itself
-  (about 1.5 KB at worst) but never accepts a connection or runs a
-  handshake: those wait for the poll.
+  (about 1.1 KB at worst) but never accepts a connection or runs a
+  handshake: those wait for the poll, as do the random generator's
+  reseeds (every 4096 requests).
 * **Timing.** The two elliptic-curve operations of a handshake block the
   thread running `usb_ncm_sshd_poll()` while they run; the IP stack and the
   USB interrupt carry on, as the poll does not hold the context's lock

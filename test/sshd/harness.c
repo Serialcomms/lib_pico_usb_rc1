@@ -28,6 +28,7 @@
 
 #include "async_context_fake.h"
 #include "pico/stdio/driver.h"
+#include "mbedtls/entropy.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -290,6 +291,32 @@ static bool stdio_read_line(char *line, size_t size) {
     return false;
 }
 
+/* Every DRBG reseed, from sshd_rng_reseed() or the DRBG's own, draws
+ * entropy here (build.sh links with --wrap=mbedtls_entropy_func). A
+ * reseed outside usb_ncm_sshd_poll() would be one below a packet write. */
+static bool counting_reseeds;
+static bool in_poll;
+static unsigned reseeds;
+static unsigned reseeds_outside_poll;
+
+int __real_mbedtls_entropy_func(void *data, unsigned char *output, size_t len);
+
+int __wrap_mbedtls_entropy_func(void *data, unsigned char *output, size_t len) {
+    if (counting_reseeds) {
+        reseeds++;
+        if (!in_poll) {
+            reseeds_outside_poll++;
+        }
+    }
+    return __real_mbedtls_entropy_func(data, output, len);
+}
+
+static void poll_server(void) {
+    in_poll = true;
+    usb_ncm_sshd_poll();
+    in_poll = false;
+}
+
 /* STDIO: output and one line of input through the stdio driver, with no
  * usb_ncm_sshd_poll() until it is done. They only arrive if the driver
  * moves console data itself. */
@@ -376,6 +403,7 @@ static void print_stats(void) {
            "handshake_ms %u sent %u received %u tx_dropped %u\n",
            s->connections, s->refused, s->sessions, s->auth_failures, s->protocol_errors, s->handshake_ms,
            s->bytes_sent, s->bytes_received, s->tx_dropped);
+    printf("harness: reseeds %u reseeds_outside_poll %u\n", reseeds, reseeds_outside_poll);
 }
 
 static void on_sigterm(int sig) {
@@ -415,6 +443,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    counting_reseeds = true;            /* the first seed is not a reseed */
     usb_ncm_sshd_host_key_fingerprint(fingerprint);
     printf("harness: listening, host key %s\n", fingerprint);
     fflush(stdout);
@@ -423,7 +452,7 @@ int main(int argc, char **argv) {
     end = wall_ms() + (uint32_t) seconds * 1000u;
     while ((int32_t) (wall_ms() - end) < 0 && !stop_requested) {
         network_poll(2);
-        usb_ncm_sshd_poll();
+        poll_server();
         console_greet_new_sessions();
         console_echo();
         console_flood();
