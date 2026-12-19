@@ -567,7 +567,9 @@ while (true) {
 * **Logins.** One connection at a time; another is accepted and reset
   while it lasts, so an unauthenticated client cannot end a session. That
   needs a free TCP connection: allow one more in
-  `PICO_IPV4_TCP_CONNECTIONS` than the application otherwise uses. Login within
+  `PICO_IPV4_TCP_CONNECTIONS` than the application otherwise uses. Without
+  it (the ssh_server example, to save about 3 KB), the second client's SYN
+  is dropped and it waits until the session ends. Login within
   `PICO_USB_NCM_SSHD_LOGIN_GRACE_MS` (30 s), at most
   `PICO_USB_NCM_SSHD_MAX_AUTH_TRIES` (3) wrong passwords, each answered
   after `PICO_USB_NCM_SSHD_AUTH_DELAY_MS` (1 s). The password is compared

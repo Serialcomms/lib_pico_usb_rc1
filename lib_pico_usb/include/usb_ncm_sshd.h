@@ -63,7 +63,9 @@
  *
  * SESSIONS AND TCP. The second connection is accepted and reset at once,
  * so it needs a free TCP connection: allow one more in
- * PICO_IPV4_TCP_CONNECTIONS than the application otherwise uses. A client
+ * PICO_IPV4_TCP_CONNECTIONS than the application otherwise uses. Without
+ * it, the second client's SYN is dropped instead, and that client waits
+ * until the session ends (about 3 KB less RAM per connection left out). A client
  * that vanishes without closing is let go when TCP gives up on output to
  * it, or when lib_pico_ipv4 takes the link as down (PICO_IPV4_LINK_*).
  *

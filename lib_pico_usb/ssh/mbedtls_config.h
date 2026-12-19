@@ -24,11 +24,18 @@
  * personalisation string. 128 rather than the default 384 takes about
  * 380 bytes off the deepest stack path (a reseed inside key exchange). */
 #define MBEDTLS_CTR_DRBG_MAX_SEED_INPUT 128
+/* One source, the hardware poll: the default 20 slots cost 360 bytes */
+#define MBEDTLS_ENTROPY_MAX_SOURCES 2
 
-/* aes128-ctr. Tables in flash rather than built in RAM at first use. */
+/* aes128-ctr. Tables in flash rather than built in RAM at first use.
+ * 128-bit keys only: each AES context is 96 bytes smaller, and the random
+ * generator runs on AES-128 too. CTR mode only encrypts: no decrypt code. */
 #define MBEDTLS_AES_C
 #define MBEDTLS_CIPHER_MODE_CTR
 #define MBEDTLS_AES_ROM_TABLES
+#define MBEDTLS_AES_ONLY_128_BIT_KEY_LENGTH
+#define MBEDTLS_CTR_DRBG_USE_128_BIT_KEY
+#define MBEDTLS_BLOCK_CIPHER_NO_DECRYPT
 
 /* hmac-sha2-256, the exchange hash, key derivation and the entropy pool */
 #define MBEDTLS_SHA256_C

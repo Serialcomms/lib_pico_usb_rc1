@@ -101,10 +101,11 @@ else()
     target_link_libraries(ssh_server pico_ipv4_mdns)
 endif()
 
-# Two TCP connections: the session, and one to refuse a second client with
-# a reset (usb_ncm_sshd.h). lib_pico_ipv4's default.
+# One TCP connection, the session: about 3 KB less than two. A second
+# client's SYN is dropped while it lasts, so that client waits and gets in
+# once the session ends (usb_ncm_sshd.h, SESSIONS AND TCP).
 target_compile_definitions(ssh_server PRIVATE
-    PICO_IPV4_TCP_CONNECTIONS=2
+    PICO_IPV4_TCP_CONNECTIONS=1
 )
 
 target_include_directories(ssh_server PRIVATE ${CMAKE_CURRENT_LIST_DIR})

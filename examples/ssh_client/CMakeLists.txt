@@ -56,6 +56,10 @@ target_link_libraries(ssh_client
     pico_usb_ncm_ssh
 )
 
+# One TCP connection, the client's own: lib_pico_ipv4's default of two
+# would cost about 3 KB more
+target_compile_definitions(ssh_client PRIVATE PICO_IPV4_TCP_CONNECTIONS=1)
+
 # The key exchange's elliptic-curve arithmetic needs more than the default
 # 2 KB of main stack (usb_ncm_sshd.h, STACK). 4 KB is all of SCRATCH_Y on
 # both chips.
