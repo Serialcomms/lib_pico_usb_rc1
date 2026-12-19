@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 #
+# Copyright (c) 2026 Serialcomms (GitHub).
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
 # Flash and RAM by group of object files, from a GNU ld map (the .elf.map
 # the Pico SDK writes beside each .elf).
 #

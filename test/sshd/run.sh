@@ -1,5 +1,9 @@
 #!/bin/sh
 #
+# Copyright (c) 2026 Serialcomms (GitHub).
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
 # The SSH console server against real clients: OpenSSH's ssh, and PuTTY's
 # plink if installed. Needs root (a TAP interface), expect and sshpass.
 #

@@ -290,4 +290,4 @@ a further 3.0 KB.
 
 ## Licence
 
-BSD-3-Clause.
+BSD-3-Clause, see [LICENSE](LICENSE).

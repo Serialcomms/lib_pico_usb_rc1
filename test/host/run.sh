@@ -1,5 +1,9 @@
 #!/bin/sh
 #
+# Copyright (c) 2026 Serialcomms (GitHub).
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
 # Build and run the host-side tests with the system C compiler.
 # Usage: test/host/run.sh [path-to-pico-sdk]   (only the register headers are used)
 #

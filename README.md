@@ -354,4 +354,15 @@ BSD-3-Clause, see [LICENSE](LICENSE). No TinyUSB code is used; the stack is
 written from the RP2040 / RP2350 datasheets and the USB, CDC, HID, NCM and
 mass storage (BOT, SPC, SBC) specifications.
 
+| Part | Licence |
+|---|---|
+| `lib_pico_usb/`, `examples/`, `test/`, `tools/`, `docs/` | BSD-3-Clause, [LICENSE](LICENSE) |
+| `lib_pico_ipv4/` | BSD-3-Clause, [lib_pico_ipv4/LICENSE](lib_pico_ipv4/LICENSE) |
+| `examples/*/pico_sdk_import.cmake` | BSD-3-Clause, Raspberry Pi: unchanged copies from the Pico SDK |
+| Pico SDK (not in this repository) | BSD-3-Clause, Raspberry Pi |
+| mbedTLS (not in this repository) | Apache-2.0 or GPL-2.0-or-later: the SDK's `lib/mbedtls` submodule, linked into the SSH client and server only |
+
+Every source file carries an SPDX-License-Identifier and a copyright
+notice, except the SDK's own `pico_sdk_import.cmake`.
+
 </details>

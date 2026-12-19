@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Serialcomms (GitHub).
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
 # Writes build_version.h with the git commit this build came from, e.g.
 #
 #   #define BUILD_GIT_HASH "ee13252"          (or "ee13252-dirty" with

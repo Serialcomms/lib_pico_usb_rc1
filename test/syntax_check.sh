@@ -1,5 +1,9 @@
 #!/bin/sh
 #
+# Copyright (c) 2026 Serialcomms (GitHub).
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
 # Compile every library source (lib_pico_usb's and lib_pico_ipv4's), and
 # every example source, for both chips with clang's bare-metal ARM targets
 # against the Pico SDK headers, with -Wall -Wextra. No linking: this catches

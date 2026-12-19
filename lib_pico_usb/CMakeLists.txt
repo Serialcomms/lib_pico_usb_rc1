@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Serialcomms (GitHub).
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
 # lib_pico_usb - native USB device stack for the RP2040 / RP2350
 #
 # Add to a Pico SDK project with

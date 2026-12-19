@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Serialcomms (GitHub).
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
 # lib_pico_ipv4 - IPv4 for the RP2040 / RP2350, run from an SDK async context
 #
 #   add_subdirectory(path/to/lib_pico_usb)      # first, if the NCM binding is wanted

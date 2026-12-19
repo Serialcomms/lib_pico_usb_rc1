@@ -1,5 +1,9 @@
 #!/bin/sh
 #
+# Copyright (c) 2026 Serialcomms (GitHub).
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
 # The ncm_iperf example's iPerf endpoint against the real iperf (version 2).
 # Needs root (a TAP interface), iproute2 and iperf.
 #

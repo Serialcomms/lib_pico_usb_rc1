@@ -1,5 +1,9 @@
 #!/bin/sh
 #
+# Copyright (c) 2026 Serialcomms (GitHub).
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
 # Build the SSH server harness (harness.c) with the system C compiler.
 # Usage: test/sshd/build.sh [path-to-pico-sdk] -> prints the binary's path
 #

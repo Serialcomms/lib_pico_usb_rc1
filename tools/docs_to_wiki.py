@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Serialcomms (GitHub).
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
 """Usage: tools/docs_to_wiki.py OUT [SRC]
 
 Turn the docs in SRC (default: this repository) into wiki pages in OUT:

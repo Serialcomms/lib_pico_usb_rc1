@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Serialcomms (GitHub).
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
 # Generated Cmake Pico project file
 
 cmake_minimum_required(VERSION 3.13)
