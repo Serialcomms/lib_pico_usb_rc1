@@ -21,7 +21,7 @@ December 2026, with the link watch included; the lwIP figures are from the
 last lwIP build.
 
 The applications differ (console, clock code, page buffer), so the whole-image
-figures overstate the gap. The per-module tables separate the stack from the
+figures ([Outside the stack](#outside-the-stack)) overstate the gap. The per-module tables separate the stack from the
 rest and are the figures to use.
 
 ## Method
@@ -40,13 +40,6 @@ From the repository root, after building `examples/ncm_webpage` into `build/`:
 python3 lib_pico_ipv4/tools/map_footprint.py build/ncm_webpage.elf.map
 python3 lib_pico_ipv4/tools/map_footprint.py --files build/ncm_webpage.elf.map
 ```
-
-## Whole image
-
-| | lwIP flash | lwIP RAM | This stack flash | This stack RAM |
-|---|---|---|---|---|
-| RP2040 | 155,598 | 85,096 | 103,139 | 45,016 |
-| RP2350 | 142,526 | 85,017 | 75,729 | 42,969 |
 
 ## IP stack only
 
@@ -135,6 +128,9 @@ Bytes; RAM is static RAM.
 | USB device stack | 19,662 | 3,213 | 16,574 | 3,144 |
 | Pico SDK | 20,939 | 2,278 | 23,206 | 2,640 |
 | C library and compiler support | 27,642 | 2,228 | 19,641 | 2,228 |
+| IP stack (table above) | 67,857 | 49,943 | 32,269 | 16,803 |
+| Not assigned to a module | 144 | 48 | 176 | 16 |
+| **Whole image** | **155,598** | **85,096** | **103,139** | **45,016** |
 
 ### RP2350
 
@@ -144,6 +140,9 @@ Bytes; RAM is static RAM.
 | USB device stack | 17,830 | 3,209 | 14,778 | 3,140 |
 | Pico SDK | 15,235 | 1,259 | 17,499 | 1,853 |
 | C library and compiler support | 27,002 | 3,204 | 2,272 | 980 |
+| IP stack (table above) | 63,553 | 49,943 | 29,999 | 16,803 |
+| Not assigned to a module | 56 | 16 | 80 | 8 |
+| **Whole image** | **142,526** | **85,017** | **75,729** | **42,969** |
 
 - Application: the lwIP image's `main.c` holds the console, its history buffer
   and the lwIP glue (on RP2350, 16,959 bytes of flash and 15,258 of RAM).
