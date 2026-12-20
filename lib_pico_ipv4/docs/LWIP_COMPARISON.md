@@ -125,15 +125,29 @@ socket (`PICO_IPV4_SOCKET_RECEIVE_BUFFER`), which is not in these images.
 
 ## Outside the stack
 
-| Module | lwIP RP2040 | lwIP RP2350 | This stack RP2040 | This stack RP2350 |
-|---|---|---|---|---|
-| Application | 19,354 / 27,386 | 18,850 / 27,386 | 11,273 / 20,185 | 11,101 / 20,185 |
-| USB device stack | 19,662 / 3,213 | 17,830 / 3,209 | 16,574 / 3,144 | 14,778 / 3,140 |
-| Pico SDK | 20,939 / 2,278 | 15,235 / 1,259 | 23,206 / 2,640 | 17,499 / 1,853 |
-| C library and compiler support | 27,642 / 2,228 | 27,002 / 3,204 | 19,641 / 2,228 | 2,272 / 980 |
+Bytes; RAM is static RAM.
+
+### RP2040
+
+| Module | lwIP flash | lwIP RAM | This stack flash | This stack RAM |
+|---|--:|--:|--:|--:|
+| Application | 19,354 | 27,386 | 11,273 | 20,185 |
+| USB device stack | 19,662 | 3,213 | 16,574 | 3,144 |
+| Pico SDK | 20,939 | 2,278 | 23,206 | 2,640 |
+| C library and compiler support | 27,642 | 2,228 | 19,641 | 2,228 |
+
+### RP2350
+
+| Module | lwIP flash | lwIP RAM | This stack flash | This stack RAM |
+|---|--:|--:|--:|--:|
+| Application | 18,850 | 27,386 | 11,101 | 20,185 |
+| USB device stack | 17,830 | 3,209 | 14,778 | 3,140 |
+| Pico SDK | 15,235 | 1,259 | 17,499 | 1,853 |
+| C library and compiler support | 27,002 | 3,204 | 2,272 | 980 |
 
 - Application: the lwIP image's `main.c` holds the console, its history buffer
-  and the lwIP glue (16,959 / 15,258 on RP2350). Not a stack difference.
+  and the lwIP glue (on RP2350, 16,959 bytes of flash and 15,258 of RAM).
+  Not a stack difference.
 - USB device stack: the lwIP image also links the CDC serial class.
 - C library: the lwIP image pulls in `malloc`, `printf` and the time functions
   on both chips. `ncm_webpage` needs none of them on RP2350. On RP2040 the SDK's
