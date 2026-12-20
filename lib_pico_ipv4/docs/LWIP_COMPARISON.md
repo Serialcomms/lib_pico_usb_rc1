@@ -50,23 +50,42 @@ python3 lib_pico_ipv4/tools/map_footprint.py --files build/ncm_webpage.elf.map
 
 ## IP stack only
 
-Bytes of flash / bytes of static RAM.
+Bytes; RAM is static RAM.
 
-| Module | lwIP RP2040 | lwIP RP2350 | This stack RP2040 | This stack RP2350 |
-|---|---|---|---|---|
-| TCP | 17,858 / 85 | 16,122 / 85 | 9,128 / 12,368 | 8,296 / 12,368 |
-| IPv4, ARP, ICMP, IGMP, Ethernet | 10,329 / 151 | 9,609 / 151 | 8,880 / 3,650 | 8,384 / 3,650 |
-| UDP | 2,613 / 6 | 2,469 / 6 | 1,068 / 72 | 1,048 / 72 |
-| DHCP client | 7,338 / 69 | 7,462 / 69 | 4,722 / 160 | 4,548 / 160 |
-| DNS client | 3,808 / 1,162 | 3,564 / 1,162 | 1,848 / 252 | 1,676 / 252 |
-| SNTP client | 1,337 / 47 | 1,381 / 47 | 1,336 / 76 | 1,108 / 76 |
-| mDNS responder | 16,532 / 876 | 15,384 / 876 | 4,463 / 220 | 4,187 / 220 |
-| Link watch | none | none | 524 / 0 | 472 / 0 |
-| Buffers, pools, timers, netif | 6,758 / 44,365 | 6,414 / 44,365 | in the rows above | |
-| NCM binding | 1,284 / 3,182 | 1,148 / 3,182 | 300 / 5 | 280 / 5 |
-| **Stack total** | **67,857 / 49,943** | **63,553 / 49,943** | **32,269 / 16,803** | **29,999 / 16,803** |
+### RP2040
 
-This stack is 48% of lwIP's flash and 34% of its static RAM as configured.
+| Module | lwIP flash | lwIP RAM | This stack flash | This stack RAM |
+|---|--:|--:|--:|--:|
+| TCP | 17,858 | 85 | 9,128 | 12,368 |
+| IPv4, ARP, ICMP, IGMP, Ethernet | 10,329 | 151 | 8,880 | 3,650 |
+| UDP | 2,613 | 6 | 1,068 | 72 |
+| DHCP client | 7,338 | 69 | 4,722 | 160 |
+| DNS client | 3,808 | 1,162 | 1,848 | 252 |
+| SNTP client | 1,337 | 47 | 1,336 | 76 |
+| mDNS responder | 16,532 | 876 | 4,463 | 220 |
+| Link watch | none | none | 524 | 0 |
+| Buffers, pools, timers, netif | 6,758 | 44,365 | in the rows above | in the rows above |
+| NCM binding | 1,284 | 3,182 | 300 | 5 |
+| **Stack total** | **67,857** | **49,943** | **32,269** | **16,803** |
+
+### RP2350
+
+| Module | lwIP flash | lwIP RAM | This stack flash | This stack RAM |
+|---|--:|--:|--:|--:|
+| TCP | 16,122 | 85 | 8,296 | 12,368 |
+| IPv4, ARP, ICMP, IGMP, Ethernet | 9,609 | 151 | 8,384 | 3,650 |
+| UDP | 2,469 | 6 | 1,048 | 72 |
+| DHCP client | 7,462 | 69 | 4,548 | 160 |
+| DNS client | 3,564 | 1,162 | 1,676 | 252 |
+| SNTP client | 1,381 | 47 | 1,108 | 76 |
+| mDNS responder | 15,384 | 876 | 4,187 | 220 |
+| Link watch | none | none | 472 | 0 |
+| Buffers, pools, timers, netif | 6,414 | 44,365 | in the rows above | in the rows above |
+| NCM binding | 1,148 | 3,182 | 280 | 5 |
+| **Stack total** | **63,553** | **49,943** | **29,999** | **16,803** |
+
+This stack is 48% of lwIP's flash on RP2040 (47% on RP2350) and 34% of its
+static RAM, as configured.
 
 The DNS row for this stack includes `ipv4_dns_message.c`, which mDNS also uses.
 lwIP's DHCP row includes `acd.c` (address conflict detection, 872 bytes).
