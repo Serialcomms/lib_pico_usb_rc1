@@ -507,10 +507,13 @@ while (true) {
 * **Secrets.** A password compiled into the application can be read from
   flash; read it at run time, as `examples/ssh_client` does
   ([Security](#security-what-a-flash-read-reveals)).
-* **Size.** `examples/ssh_client` as a whole: 127 KB of flash and 86 KB of
-  RAM on RP2040 (116 KB and 86 KB on RP2350), the RAM almost all packet
-  buffers. `PICO_USB_NCM_SSH_RX_BUFFER_SIZE` (4096) sets the receive
-  window.
+* **Size.** `examples/ssh_client` as a whole: 120 KB of flash and 37 KB of
+  RAM on RP2040 (108 KB and 37 KB on RP2350); the client's own buffers are
+  about 13 KB of that. Packets are decrypted and encrypted in place.
+  `PICO_USB_NCM_SSH_RX_BUFFER_SIZE` (4096) sets the receive window,
+  `PICO_USB_NCM_SSH_MAX_PACKET` (2048) the largest packet accepted from the
+  server: raise it for a login banner over about 1.9 KB. The command, and
+  the user name and password together, must each fit in about 1 KB.
 * **mbedTLS configuration.** `lib_pico_usb/ssh/mbedtls_config.h` enables
   only what the client uses. An application that also uses mbedTLS for
   something else, with its own `mbedtls_config.h`, must enable everything
@@ -567,7 +570,9 @@ while (true) {
 * **Logins.** One connection at a time; another is accepted and reset
   while it lasts, so an unauthenticated client cannot end a session. That
   needs a free TCP connection: allow one more in
-  `PICO_IPV4_TCP_CONNECTIONS` than the application otherwise uses. Login within
+  `PICO_IPV4_TCP_CONNECTIONS` than the application otherwise uses. Without
+  it (the ssh_server example, to save about 3 KB), the second client's SYN
+  is dropped and it waits until the session ends. Login within
   `PICO_USB_NCM_SSHD_LOGIN_GRACE_MS` (30 s), at most
   `PICO_USB_NCM_SSHD_MAX_AUTH_TRIES` (3) wrong passwords, each answered
   after `PICO_USB_NCM_SSHD_AUTH_DELAY_MS` (1 s). The password is compared
@@ -579,9 +584,14 @@ while (true) {
   rekeying: a client that starts one is disconnected (OpenSSH does so only
   after gigabytes with this cipher).
 * **Stack.** The handshake's elliptic-curve arithmetic runs on the
-  caller's stack: about 1.7 KB below `usb_ncm_sshd_poll()` on Cortex-M0+.
+  caller's stack: about 1.9 KB below `usb_ncm_sshd_poll()` on Cortex-M0+.
   Raise the SDK's 2 KB default: `PICO_STACK_SIZE=0x1000`, which still fits
-  SCRATCH_Y.
+  SCRATCH_Y. Call the poll from the top of the main loop, so its depth and
+  the application's own are not added together. With stdio bound, a
+  `printf()` or `getchar()` moves console data of an open session itself
+  (about 1.1 KB at worst) but never accepts a connection or runs a
+  handshake: those wait for the poll, as do the random generator's
+  reseeds (every 4096 requests).
 * **Timing.** The two elliptic-curve operations of a handshake block the
   thread running `usb_ncm_sshd_poll()` while they run; the IP stack and the
   USB interrupt carry on, as the poll does not hold the context's lock

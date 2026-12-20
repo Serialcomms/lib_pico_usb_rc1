@@ -1594,6 +1594,14 @@ typedef struct {
  * client's end of data counts once the bytes before it have all been
  * taken. An accepted connection that has closed again by now is not
  * started. */
+/* Received bytes only: a connection's arrival, close or loss is left to
+ * take_tcp_events() in usb_ncm_sshd_poll() */
+static void take_tcp_input(void) {
+    lock_tcp();
+    take_pending_input();
+    unlock_tcp();
+}
+
 static tcp_events_t take_tcp_events(void) {
     tcp_events_t events;
 
@@ -1694,20 +1702,41 @@ static void take_events(void) {
     }
 }
 
-void usb_ncm_sshd_poll(void) {
-    /* Not re-entered from a stdio read inside a callback it causes */
-    static bool running;
+/* Neither poll is re-entered from a stdio read inside a callback it causes */
+static bool poll_running;
 
-    if (!server.initialised || running) {
+void usb_ncm_sshd_poll(void) {
+    if (!server.initialised || poll_running) {
         return;
     }
 
-    running = true;
+    poll_running = true;
+    sshd_rng_reseed_if_due();
     take_events();
     if (conn.stage != STAGE_IDLE) {
         connection_poll();
     }
-    running = false;
+    poll_running = false;
+}
+
+/* For stdio: moves console data in an open session and nothing else. A new
+ * connection, its key exchange and login wait for usb_ncm_sshd_poll(), so
+ * a printf() deep in the application never carries the elliptic-curve
+ * arithmetic on its stack. */
+void sshd_poll_console(void) {
+    if (!server.initialised || poll_running || conn.stage != STAGE_OPEN || conn.closing) {
+        return;
+    }
+
+    poll_running = true;
+    take_tcp_input();
+    process_input();
+    if (conn.stage == STAGE_OPEN && !conn.closing) {
+        adjust_local_window();
+        send_console_output();
+    }
+    flush_output();
+    poll_running = false;
 }
 
 /* ------------------------------------------------------------------------- */

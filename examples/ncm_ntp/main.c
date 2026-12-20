@@ -622,6 +622,9 @@ static bool clock_start(const struct timespec *ts) {
 
 static void clock_print(void);
 
+/* Functions holding text buffers are __noinline: inlined into main(), their
+ * buffers would all be counted in main()'s frame at once. */
+
 /* What the always-on timer holds, asked unconditionally and printed
  * whatever it says.
  *
@@ -630,7 +633,7 @@ static void clock_print(void);
  * set" from "set, and here is what it says". That distinction is the whole
  * question after a reset, and a counter that is holding a plausible time
  * while stopped is itself the useful finding. */
-static void clock_report(void) {
+static __noinline void clock_report(void) {
 #if HAS_POWMAN_TIMER
     struct timespec ts;
     struct tm tm;
@@ -1037,7 +1040,7 @@ static const char *timestamp(char *out, size_t size) {
     return out;
 }
 
-static void clock_print(void) {
+static __noinline void clock_print(void) {
     struct timespec ts;
     struct tm tm;
     char when[40];
@@ -1364,13 +1367,13 @@ static bool link_is_quiet(void) {
  * stack buffer and makes a blocked console lose whole lines rather than
  * splice them, which is the difference between a gap in a log and a lie
  * in one. */
-static void print_line(const char *text) {
+static __noinline void print_line(const char *text) {
     char when[40];
 
     printf("%s  %s\n", timestamp(when, sizeof(when)), text);
 }
 
-static void print_linef(const char *format, ...) {
+static __noinline void print_linef(const char *format, ...) {
     char line[200];
     va_list arguments;
 
@@ -1454,7 +1457,7 @@ static void append_text(char *out, size_t size, size_t *used, const char *text) 
  * temperature is a formatted reading, or NULL to leave it out. Composed
  * both ways on purpose: see print_status() for why the reading must not
  * reach the comparison. */
-static void compose_status(char *out, size_t size, const char *temperature) {
+static __noinline void compose_status(char *out, size_t size, const char *temperature) {
     char scratch[48];
     size_t used = 0;
 
@@ -1517,7 +1520,7 @@ static void compose_status(char *out, size_t size, const char *temperature) {
     }
 }
 
-static void print_banner(void) {
+static __noinline void print_banner(void) {
     const uint8_t *mac = usb_ncm_get_mac_address(&net);
     char board_id[2 * PICO_UNIQUE_BOARD_ID_SIZE_BYTES + 1];
 
@@ -1674,7 +1677,7 @@ static bool lease_copy(ipv4_dhcp_lease_t *lease) {
 /* The whole lease as one string, with no leading label, so it reads the
  * same after "lease taken: " as it does in a column on the counters
  * screen - and so that it can go out in a single write. */
-static void compose_lease(char *out, size_t size) {
+static __noinline void compose_lease(char *out, size_t size) {
     ipv4_dhcp_lease_t lease;
     char address[16];
     char gateway[16];
@@ -1702,7 +1705,7 @@ static void compose_lease(char *out, size_t size) {
  * An addressed device that never gets a time fails the same way whether
  * the lease carried no DNS server, the name did not resolve or the server
  * did not answer, and each has a different fix. */
-static void print_ntp_server(void) {
+static __noinline void print_ntp_server(void) {
     char address[16];
     const char *failure = ntp.failure;
 
@@ -1730,7 +1733,7 @@ static void print_stack_counters(void) {
            stack->tx_refused == 0 ? "ok" : "!!");
 }
 
-static void print_link_counters(void) {
+static __noinline void print_link_counters(void) {
     char lease[96];
 
     printf("link                  %s\n", ipv4_link_up() ? "up" : "down");
@@ -1764,7 +1767,7 @@ static void print_silence_counters(void) {
     }
 }
 
-static void print_ntp_counters(void) {
+static __noinline void print_ntp_counters(void) {
     char at[48];
 
     printf("sntp                  %lu requests, %lu updates, %lu skipped\n",
@@ -1807,7 +1810,7 @@ static void print_lposc_counters(void) {
     }
 }
 
-static void print_trim_counters(void) {
+static __noinline void print_trim_counters(void) {
     char temperature[16];
 
     printf("closed-loop trim      ");
@@ -1825,7 +1828,7 @@ static void print_trim_counters(void) {
 }
 #endif
 
-static void print_clock_counters(void) {
+static __noinline void print_clock_counters(void) {
     char temperature[16];
     int32_t ppm;
     uint32_t window_s;
@@ -1852,7 +1855,7 @@ static void print_clock_counters(void) {
     }
 }
 
-static void print_counters(void) {
+static __noinline void print_counters(void) {
     char now[40];
 
     printf("\n");
@@ -1877,7 +1880,7 @@ static void print_counters(void) {
  *
  * Twelve minutes of a settled link used to be a hundred and fifty
  * identical lines. A log nobody reads to the end is not a diagnostic. */
-static void print_status(void) {
+static __noinline void print_status(void) {
     static char previous[200];
     static uint32_t last_printed_ms;
     char current[200];
@@ -1930,7 +1933,7 @@ static void print_status(void) {
  * Read here rather than in the SNTP callback, a loop iteration earlier:
  * nothing measurable happens to a board's temperature in that time, and
  * the callback stays free of anything that is only wanted for reporting. */
-static void report_ntp_update(void) {
+static __noinline void report_ntp_update(void) {
     static int32_t previous_centi_c;
     static bool previous_known;
     int32_t centi_c = temperature_centi_c();
@@ -2033,7 +2036,7 @@ static void report_link_change(void) {
                 link_up ? " - asking the host's network for an address" : "");
 }
 
-static void report_lease(void) {
+static __noinline void report_lease(void) {
     lease_reported = true;
 
     char lease[96];
@@ -2064,7 +2067,7 @@ static void on_device_configured(bool configured) {
  * called after it. The stack's async context runs on this core, core 0.
  * The DHCP client asks when the link comes up and again whenever it comes
  * back. */
-static void network_start(void) {
+static __noinline void network_start(void) {
     static char hostname[sizeof("pico-ncm-") + 2 * PICO_UNIQUE_BOARD_ID_SIZE_BYTES];
     char board_id[2 * PICO_UNIQUE_BOARD_ID_SIZE_BYTES + 1];
 
@@ -2163,7 +2166,7 @@ static void trim_from_drift_window(void) {
  * decided from. Every window, trim or not: the windows without a trim are
  * what say where the noise floor is, and a night of them against
  * temperature is the thermal coefficient of this board. */
-static void report_drift(void) {
+static __noinline void report_drift(void) {
     char temperature[16];
 
     drift_report_pending = false;
@@ -2177,7 +2180,7 @@ static void report_drift(void) {
                     ? " - inside the deadband, left alone" : "");
 }
 
-static void report_trim(void) {
+static __noinline void report_trim(void) {
     char temperature[16];
 
     trim_report_pending = false;

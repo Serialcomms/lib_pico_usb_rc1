@@ -63,7 +63,9 @@
  *
  * SESSIONS AND TCP. The second connection is accepted and reset at once,
  * so it needs a free TCP connection: allow one more in
- * PICO_IPV4_TCP_CONNECTIONS than the application otherwise uses. A client
+ * PICO_IPV4_TCP_CONNECTIONS than the application otherwise uses. Without
+ * it, the second client's SYN is dropped instead, and that client waits
+ * until the session ends (about 3 KB less RAM per connection left out). A client
  * that vanishes without closing is let go when TCP gives up on output to
  * it, or when lib_pico_ipv4 takes the link as down (PICO_IPV4_LINK_*).
  *
@@ -73,7 +75,7 @@
  * context's lock during them.
  *
  * STACK. mbedTLS runs on the caller's stack. Signing the exchange hash,
- * the deepest path, takes about 1.7 KB below usb_ncm_sshd_poll() on
+ * the deepest path, takes about 1.9 KB below usb_ncm_sshd_poll() on
  * Cortex-M0+ (GCC -fcallgraph-info), seeding the random generator in
  * usb_ncm_sshd_init() about as much, on top of the application's own
  * frames and of interrupts, which on core 0 share the main stack. The
@@ -168,9 +170,12 @@ const usb_ncm_sshd_stats_t *usb_ncm_sshd_get_stats(void);
 #define USB_NCM_SSHD_FINGERPRINT_SIZE   51
 void usb_ncm_sshd_host_key_fingerprint(char *buf);
 
-/* Bind the Pico SDK's stdio to the console: output never blocks, and a
- * blocking read on the poll's core runs usb_ncm_sshd_poll() while it
- * waits. */
+/* Bind the Pico SDK's stdio to the console: output never blocks. On the
+ * poll's core, a flush and a blocking read move console data of an open
+ * session themselves; a new connection, its key exchange and login still
+ * need usb_ncm_sshd_poll() from the application's loop, so a printf() deep
+ * in the application never runs the key exchange, or a reseed of the
+ * random generator, on its stack. */
 bool usb_ncm_sshd_stdio_init(void);
 
 #ifdef __cplusplus

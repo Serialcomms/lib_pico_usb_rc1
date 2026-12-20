@@ -79,9 +79,9 @@ ${CC:-cc} -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-parameter \
     -I"$SDK/src/rp2040/hardware_regs/include" -I"$SDK/src/rp2040/hardware_structs/include" \
     $MBEDTLS_FLAGS \
     "$HERE/harness.c" \
-    "$LIB/sshd/usb_ncm_sshd.c" "$LIB/sshd/sshd_codec.c" "$LIB/sshd/sshd_crypto.c" "$LIB/sshd/sshd_hostkey.c" \
+    "$LIB/sshd/usb_ncm_sshd.c" "$LIB/sshd/usb_ncm_sshd_stdio.c" "$LIB/sshd/sshd_codec.c" "$LIB/sshd/sshd_crypto.c" "$LIB/sshd/sshd_hostkey.c" \
     "$LIB/core/usb_ring_buffer.c" \
     $IPV4_SOURCES "$HERE/async_context_fake.c" \
-    "$OBJ/libmbedcrypto.a" -o "$OUT"
+    "$OBJ/libmbedcrypto.a" -Wl,--wrap=mbedtls_entropy_func -o "$OUT"
 
 echo "$OUT"
