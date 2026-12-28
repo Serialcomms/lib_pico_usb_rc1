@@ -93,6 +93,9 @@ struct usb_endpoint {
     uint16_t pending_len[2];            /* IN: length queued but delayed by E15 */
     bool     pending[2];
     bool     out_held;                  /* OUT: owner has not released next_buffer */
+    uint8_t  out_kept;                  /* OUT: packets kept across a clear-halt, nothing armed */
+    uint8_t  out_kept_first;            /* buffer holding the oldest of them */
+    uint16_t out_kept_len[2];
     volatile bool service_requested;    /* IN: owner wants in_ready() */
     volatile bool resume_requested;     /* OUT: owner wants the held packet re-offered */
 

@@ -21,6 +21,7 @@
 
 #define CDC_NOTIFICATION_PACKET_SIZE    16      /* SERIAL_STATE is 10 bytes */
 #define CDC_BULK_PACKET_SIZE            64
+#define CDC_TX_PACKETS_IN_FLIGHT        USB_CDC_TX_PACKETS_IN_FLIGHT
 #define CDC_NOTIFICATION_INTERVAL_MS    16
 #define CDC_BOOTSEL_BAUD_RATE           1200
 
@@ -143,6 +144,30 @@ static uint16_t cdc_build_descriptors(void *instance, uint8_t *buf, uint16_t max
 /* Transmit path (interrupt side)                                            */
 /* ------------------------------------------------------------------------- */
 
+/* Bytes stay in the transmit ring until the host has taken the packet they
+ * went out in. tx_in_flight[] holds the lengths of the packets handed to
+ * the endpoint and not yet sent, oldest first; a halt throws those packets
+ * away, and their bytes are then still here to send again. */
+static uint32_t tx_bytes_in_flight(const usb_cdc_t *cdc) {
+    uint32_t bytes = 0;
+
+    for (uint8_t i = 0; i < cdc->tx_in_flight_count; i++) {
+        bytes += cdc->tx_in_flight[i];
+    }
+
+    return bytes;
+}
+
+static void tx_packet_handed_over(usb_cdc_t *cdc, uint16_t len) {
+    cdc->tx_in_flight[cdc->tx_in_flight_count++] = len;
+}
+
+static void tx_oldest_packet_sent(usb_cdc_t *cdc) {
+    usb_ring_buffer_skip(&cdc->tx, cdc->tx_in_flight[0]);
+    cdc->tx_in_flight[0] = cdc->tx_in_flight[1];
+    cdc->tx_in_flight_count--;
+}
+
 /* USB 2.0 section 5.8.3 (Bulk Transfer Packet Size Constraints): a bulk
  * transfer is complete when a packet shorter than wMaxPacketSize, or a
  * zero-length packet, arrives. When the data runs out on a full-size
@@ -151,28 +176,84 @@ static uint16_t cdc_build_descriptors(void *instance, uint8_t *buf, uint16_t max
 static void tx_send_zero_length_if_needed(usb_cdc_t *cdc) {
     if (cdc->tx_zero_length_needed && usb_endpoint_write(cdc->in_ep, NULL, 0)) {
         cdc->tx_zero_length_needed = false;
+        tx_packet_handed_over(cdc, 0);
     }
+}
+
+static bool tx_empty_packet_in_flight(const usb_cdc_t *cdc) {
+    for (uint8_t i = 0; i < cdc->tx_in_flight_count; i++) {
+        if (cdc->tx_in_flight[i] == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/* Release the bytes of every packet the endpoint no longer has queued */
+static void tx_release_sent_packets(usb_cdc_t *cdc) {
+    while (cdc->tx_in_flight_count > usb_endpoint_in_packets_queued(cdc->in_ep)) {
+        tx_oldest_packet_sent(cdc);
+    }
+}
+
+/* The next packet's worth of bytes not yet handed to the endpoint */
+static uint16_t tx_peek_unsent(const usb_cdc_t *cdc, uint8_t *packet) {
+    uint8_t window[CDC_TX_PACKETS_IN_FLIGHT * CDC_BULK_PACKET_SIZE + CDC_BULK_PACKET_SIZE];
+    uint32_t in_flight = tx_bytes_in_flight(cdc);
+    uint32_t peeked = usb_ring_buffer_peek(&cdc->tx, window, in_flight + CDC_BULK_PACKET_SIZE);
+
+    if (peeked <= in_flight) {
+        return 0;
+    }
+
+    memcpy(packet, window + in_flight, peeked - in_flight);
+
+    return (uint16_t) (peeked - in_flight);
 }
 
 /* Move as much of the transmit ring as there are free hardware buffers */
 static void tx_fill_endpoint(usb_cdc_t *cdc) {
     uint8_t packet[CDC_BULK_PACKET_SIZE];
 
+    tx_release_sent_packets(cdc);
+
     while (usb_endpoint_in_free_buffers(cdc->in_ep) > 0) {
-        uint32_t len = usb_ring_buffer_peek(&cdc->tx, packet, sizeof(packet));
+        uint16_t len = tx_peek_unsent(cdc, packet);
 
         if (len == 0) {
             tx_send_zero_length_if_needed(cdc);
             break;
         }
 
-        if (!usb_endpoint_write(cdc->in_ep, packet, (uint16_t) len)) {
+        if (!usb_endpoint_write(cdc->in_ep, packet, len)) {
             break;
         }
 
-        usb_ring_buffer_skip(&cdc->tx, len);
+        tx_packet_handed_over(cdc, len);
         cdc->tx_zero_length_needed = (len == CDC_BULK_PACKET_SIZE);
     }
+}
+
+/* A halt throws away the packets the endpoint still has queued. Their bytes
+ * have not left the ring, so forgetting the packets is enough to send them
+ * again once the halt is cleared. */
+static void tx_halted(usb_endpoint_t *ep, void *context, bool halted) {
+    (void) ep;
+    usb_cdc_t *cdc = context;
+
+    if (!halted) {
+        return;
+    }
+
+    tx_release_sent_packets(cdc);
+
+    /* An empty packet among those thrown away is still owed */
+    if (tx_empty_packet_in_flight(cdc)) {
+        cdc->tx_zero_length_needed = true;
+    }
+
+    cdc->tx_in_flight_count = 0;
 }
 
 static void tx_in_ready(usb_endpoint_t *ep, void *context) {
@@ -256,7 +337,7 @@ static void notification_in_ready(usb_endpoint_t *ep, void *context) {
 /* ------------------------------------------------------------------------- */
 
 static const usb_endpoint_handler_t notification_handler = { .in_ready = notification_in_ready };
-static const usb_endpoint_handler_t in_handler = { .in_ready = tx_in_ready };
+static const usb_endpoint_handler_t in_handler = { .in_ready = tx_in_ready, .halted = tx_halted };
 static const usb_endpoint_handler_t out_handler = { .out_packet = rx_out_packet };
 
 static void cdc_configured(void *instance, bool configured) {
@@ -270,6 +351,7 @@ static void cdc_configured(void *instance, bool configured) {
     cdc->out_ep = NULL;
     cdc->serial_state_sent = 0;
     cdc->tx_zero_length_needed = false;
+    cdc->tx_in_flight_count = 0;
     cdc->suspended = false;
 
     /* The automatic modem lines follow DTR, which a new session starts

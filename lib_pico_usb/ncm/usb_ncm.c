@@ -645,6 +645,12 @@ static bool rx_nth16_is_valid(const uint8_t *block, uint16_t received, uint16_t 
     length = read_u16(block + 8);
     ndp = read_u16(block + 10);
 
+    /* NCM 1.0 table 3-1: a block length of zero means the block is ended
+     * by a short packet, so it is as long as the transfer was */
+    if (length == 0) {
+        length = (uint16_t) received;
+    }
+
     /* The block may be shorter than the transfer (trailing padding is
      * allowed) but never longer than the bytes that arrived */
     if (length < USB_NCM_NTH16_LENGTH || length > received) {

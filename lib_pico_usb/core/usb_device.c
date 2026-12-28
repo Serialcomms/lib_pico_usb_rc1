@@ -168,7 +168,10 @@ void usb_device_handle_bus_reset(void) {
 static void handle_suspend(void) {
     usb_hw_clear->sie_status = USB_SIE_STATUS_SUSPENDED_BITS;
 
-    if (usb_device.suspended) {
+    /* The controller also reports an idle bus between the pull-up going on
+     * and the host's first reset. That is not a host suspending a device
+     * it was talking to, and no reset or resume is promised to end it. */
+    if (usb_device.suspended || usb_device.state == USB_DEVICE_STATE_DETACHED) {
         return;
     }
 

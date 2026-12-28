@@ -118,7 +118,8 @@ instead, on lib_pico_ipv4 on Ubuntu (Tiny 2350). The SSH server and client
 have their own tests, below. Also not covered: the RP2040-E15 workaround (the
 harness builds without `PICO_RP2040`) and the double-buffered OUT resync
 (the simulated controller always fills buffers in turn). On hardware,
-`out_buffer_resyncs` in `usb_device_get_stats()` should stay 0.
+`out_buffer_resyncs` and `buffer_rearms` in `usb_device_get_stats()` should
+stay 0.
 
 Everything runs clean under AddressSanitizer and UBSan, which is the real
 check behind the malformed-block and truncation cases.

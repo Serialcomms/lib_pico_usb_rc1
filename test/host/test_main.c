@@ -987,6 +987,211 @@ TEST(test_suspend_resume) {
     CHECK(usb_device_is_configured());
 }
 
+/* ------------------------------------------------------------------------- */
+/* Clear-halt must not lose data, and a buffer that was never armed          */
+/* ------------------------------------------------------------------------- */
+
+static sim_result_t cdc_clear_halt(bool in) {
+    sim_result_t result = sim_control(0x02, USB_REQUEST_CLEAR_FEATURE, USB_FEATURE_ENDPOINT_HALT,
+                                      (uint16_t) ((in ? 0x80 : 0x00) | CDC_BULK_EP), NULL, 0, NULL, 0, NULL);
+
+    sim_reset_endpoint_toggle(CDC_BULK_EP, in);     /* the host resets its own toggle */
+
+    return result;
+}
+
+/* Bytes handed to the endpoint but not yet taken by the host are thrown
+ * away by the halt. They must still be in the ring to send again. */
+TEST(test_cdc_clear_halt_resends_unsent_packets) {
+    uint8_t pattern[200];
+    uint8_t received[400];
+    uint8_t packet[64];
+    uint16_t len;
+    uint32_t total = 0;
+
+    bring_up_device();
+    CHECK_EQ(enumerate(), SIM_OK);
+    open_port();
+
+    for (size_t i = 0; i < sizeof(pattern); i++) {
+        pattern[i] = (uint8_t) (i * 5 + 3);
+    }
+
+    /* 64 taken by the host; 64 + 64 in the hardware buffers; 8 in the ring */
+    CHECK_EQ(usb_cdc_write(&serial, pattern, sizeof(pattern)), sizeof(pattern));
+    CHECK_EQ(sim_in_poll(CDC_BULK_EP, received, &len), SIM_OK);
+    CHECK_EQ(len, 64);
+    total = len;
+
+    CHECK_EQ(cdc_clear_halt(true), SIM_OK);
+
+    while (sim_in_poll(CDC_BULK_EP, packet, &len) == SIM_OK && total + len <= sizeof(received)) {
+        memcpy(received + total, packet, len);
+        total += len;
+    }
+
+    CHECK_EQ(total, sizeof(pattern));
+    CHECK(memcmp(received, pattern, sizeof(pattern)) == 0);
+    CHECK(usb_cdc_write_flush(&serial, 10));
+    CHECK_EQ(usb_cdc_write_available(&serial), PICO_USB_CDC_TX_BUFFER_SIZE);
+}
+
+/* The empty packet that ends a transfer of whole packets is owed again if
+ * the halt threw it away */
+TEST(test_cdc_clear_halt_resends_zero_length_packet) {
+    uint8_t packet[64];
+    uint16_t len;
+
+    bring_up_device();
+    CHECK_EQ(enumerate(), SIM_OK);
+    open_port();
+
+    memset(packet, 'z', sizeof(packet));
+    CHECK_EQ(usb_cdc_write(&serial, packet, sizeof(packet)), sizeof(packet));
+    CHECK_EQ(sim_in_poll(CDC_BULK_EP, packet, &len), SIM_OK);
+    CHECK_EQ(len, 64);
+
+    CHECK_EQ(cdc_clear_halt(true), SIM_OK);
+
+    CHECK_EQ(sim_in_poll(CDC_BULK_EP, packet, &len), SIM_OK);
+    CHECK_EQ(len, 0);
+    CHECK_EQ(sim_in_poll(CDC_BULK_EP, packet, &len), SIM_NAK);
+}
+
+/* Bytes the host has taken are not sent twice */
+TEST(test_cdc_halt_does_not_resend_what_was_sent) {
+    uint8_t packet[64];
+    uint16_t len;
+
+    bring_up_device();
+    CHECK_EQ(enumerate(), SIM_OK);
+    open_port();
+
+    CHECK_EQ(usb_cdc_write_string(&serial, "sent"), 4);
+    CHECK_EQ(sim_in_poll(CDC_BULK_EP, packet, &len), SIM_OK);
+    CHECK_EQ(len, 4);
+
+    CHECK_EQ(cdc_clear_halt(true), SIM_OK);
+    CHECK_EQ(sim_in_poll(CDC_BULK_EP, packet, &len), SIM_NAK);
+
+    CHECK_EQ(usb_cdc_write_string(&serial, "next"), 4);
+    CHECK_EQ(sim_in_poll(CDC_BULK_EP, packet, &len), SIM_OK);      /* the sim checks DATA0 */
+    CHECK_EQ(len, 4);
+    CHECK(memcmp(packet, "next", 4) == 0);
+}
+
+/* The host had an ACK for the packets lying in the hardware buffers of a
+ * held endpoint. A clear-halt that only resets the toggle must not drop
+ * them. */
+TEST(test_cdc_clear_halt_keeps_received_packets) {
+    uint8_t packet[64];
+    uint8_t buf[64];
+    uint8_t sent = 0;
+
+    bring_up_device();
+    CHECK_EQ(enumerate(), SIM_OK);
+    open_port();
+
+    /* Until the ring and both hardware buffers are full */
+    memset(packet, 0, sizeof(packet));
+    while (sent < 200) {
+        packet[0] = sent;
+        if (sim_out_send(CDC_BULK_EP, packet, 64) != SIM_OK) {
+            break;
+        }
+        sent++;
+    }
+    CHECK_EQ(sent, PICO_USB_CDC_RX_BUFFER_SIZE / 64 + 2);
+
+    CHECK_EQ(cdc_clear_halt(false), SIM_OK);
+    CHECK_EQ(sim_out_send(CDC_BULK_EP, packet, 64), SIM_NAK);      /* still no room */
+
+    /* A second one changes nothing */
+    CHECK_EQ(cdc_clear_halt(false), SIM_OK);
+
+    /* Every packet comes out, in order */
+    for (uint8_t i = 0; i < sent; i++) {
+        CHECK_EQ(usb_cdc_read(&serial, buf, 64), 64);
+        CHECK_EQ(buf[0], i);
+    }
+    CHECK_EQ(usb_cdc_available(&serial), 0);
+
+    /* And the endpoint receives again, from DATA0 (the sim checks) */
+    packet[0] = 0xAA;
+    CHECK_EQ(sim_out_send(CDC_BULK_EP, packet, 64), SIM_OK);
+    packet[0] = 0xBB;
+    CHECK_EQ(sim_out_send(CDC_BULK_EP, packet, 64), SIM_OK);
+    CHECK_EQ(usb_cdc_read(&serial, buf, 64), 64);
+    CHECK_EQ(buf[0], 0xAA);
+    CHECK_EQ(usb_cdc_read(&serial, buf, 64), 64);
+    CHECK_EQ(buf[0], 0xBB);
+    CHECK_EQ(usb_device_get_stats()->buffer_rearms, 0);
+}
+
+/* The write that sets AVAILABLE did not take, and something raises the
+ * endpoint's buffer interrupt */
+static void lose_the_arm(bool in) {
+    io_rw_32 *control = in ? &usb_dpram->ep_buf_ctrl[CDC_BULK_EP].in : &usb_dpram->ep_buf_ctrl[CDC_BULK_EP].out;
+
+    *control &= ~(uint32_t) USB_BUF_AVAILABLE;
+    usb_hw->buf_status |= 1u << (CDC_BULK_EP * 2 + (in ? 0 : 1));
+    sim_run_interrupts();
+}
+
+/* An IN buffer the controller never had is not a packet sent */
+TEST(test_in_buffer_never_armed_is_not_taken_as_sent) {
+    uint8_t packet[64];
+    uint16_t len;
+
+    bring_up_device();
+    CHECK_EQ(enumerate(), SIM_OK);
+    open_port();
+
+    CHECK_EQ(usb_cdc_write_string(&serial, "abc"), 3);
+    lose_the_arm(true);
+
+    CHECK_EQ(usb_device_get_stats()->buffer_rearms, 1);
+    CHECK_EQ(sim_in_poll(CDC_BULK_EP, packet, &len), SIM_OK);
+    CHECK_EQ(len, 3);
+    CHECK(memcmp(packet, "abc", 3) == 0);
+    CHECK(usb_cdc_write_flush(&serial, 10));
+}
+
+/* An OUT buffer the controller never had holds no packet from the host */
+TEST(test_out_buffer_never_armed_is_not_taken_as_received) {
+    uint8_t packet[64];
+
+    bring_up_device();
+    CHECK_EQ(enumerate(), SIM_OK);
+    open_port();
+
+    lose_the_arm(false);
+
+    CHECK_EQ(usb_device_get_stats()->buffer_rearms, 1);
+    CHECK_EQ(usb_cdc_available(&serial), 0);
+
+    memset(packet, 'q', sizeof(packet));
+    CHECK_EQ(sim_out_send(CDC_BULK_EP, packet, 7), SIM_OK);
+    CHECK_EQ(usb_cdc_available(&serial), 7);
+}
+
+/* The controller reports an idle bus as a suspend before the host has
+ * reset the device at all */
+TEST(test_idle_bus_before_first_reset_is_not_a_suspend) {
+    bring_up_device();
+
+    sim_suspend();
+    CHECK(!usb_device_is_suspended());
+    CHECK_EQ(events.suspended_calls, 0);
+    CHECK_EQ(usb_device_get_stats()->suspends, 0);
+
+    /* After the reset it is one */
+    CHECK_EQ(enumerate(), SIM_OK);
+    sim_suspend();
+    CHECK(usb_device_is_suspended());
+    CHECK_EQ(events.suspended_calls, 1);
+}
+
 /* A suspended host reads nothing, so an open port reports itself closed
  * until the host resumes, and stdio writers stop waiting on it */
 TEST(test_cdc_not_connected_while_suspended) {
@@ -3975,6 +4180,28 @@ static void expect_rejected(const char *what, uint16_t len) {
     /* No half-finished block is left behind to confuse the next one */
     CHECK_EQ(net.rx_ntb_len, 0);
     CHECK(!net.rx_discarding);
+}
+
+/* NCM 1.0 table 3-1: wBlockLength of zero means the block is ended by a
+ * short packet */
+TEST(test_ncm_receive_block_length_zero) {
+    uint8_t out[PICO_USB_NCM_MTU];
+    uint16_t len;
+    uint16_t ndp;
+
+    bring_up_ncm(&ncm_polled_callbacks);
+    CHECK_EQ(enumerate(), SIM_OK);
+    ncm_enable_data();
+
+    len = malformed_build(&ndp);
+    ntb_write16(malformed_block + NTH_BLOCK_LENGTH_OFFSET, 0);
+    CHECK_EQ(ntb_send(NCM_BULK_EP, malformed_block, len), SIM_OK);
+
+    CHECK_EQ(usb_ncm_blocks_rejected(&net), 0);
+    CHECK_EQ(usb_ncm_frames_received(&net), 2);
+    CHECK_EQ(usb_ncm_read_frame(&net, out, sizeof(out)), sizeof(malformed_frame));
+    CHECK_EQ(memcmp(out, malformed_frame, sizeof(malformed_frame)), 0);
+    CHECK_EQ(usb_ncm_read_frame(&net, out, sizeof(out)), sizeof(malformed_frame));
 }
 
 TEST(test_ncm_receive_rejects_malformed_header) {
@@ -7366,6 +7593,13 @@ int main(void) {
     run_test_cdc_serial_state_notification();
     run_test_bus_reset_and_reenumeration();
     run_test_suspend_resume();
+    run_test_cdc_clear_halt_resends_unsent_packets();
+    run_test_cdc_clear_halt_resends_zero_length_packet();
+    run_test_cdc_halt_does_not_resend_what_was_sent();
+    run_test_cdc_clear_halt_keeps_received_packets();
+    run_test_in_buffer_never_armed_is_not_taken_as_sent();
+    run_test_out_buffer_never_armed_is_not_taken_as_received();
+    run_test_idle_bus_before_first_reset_is_not_a_suspend();
     run_test_cdc_not_connected_while_suspended();
     run_test_bus_reset_ends_suspend();
     run_test_remote_wakeup_ends_suspend();
@@ -7448,6 +7682,7 @@ int main(void) {
     run_test_ncm_reader_in_refusal_window_does_not_stall();
     run_test_ncm_receive_flow_control();
     run_test_ncm_receive_chained_pointer_tables();
+    run_test_ncm_receive_block_length_zero();
     run_test_ncm_receive_rejects_malformed_header();
     run_test_ncm_receive_rejects_malformed_pointer_table();
     run_test_ncm_receive_rejects_malformed_datagrams();
