@@ -245,6 +245,7 @@ static bool table_errors_section(const usb_device_stats_t *stats) {
     ok &= table_count_zero("rx overflow", stats->rx_overflows);
     ok &= table_count_zero("data sequence", stats->data_sequence_errors);
     ok &= table_count_zero("in buffer busy", stats->in_buffer_busy);
+    ok &= table_count_zero("buffer rearms", stats->buffer_rearms);
 
     return ok;
 }
