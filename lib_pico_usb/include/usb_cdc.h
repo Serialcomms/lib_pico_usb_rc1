@@ -123,6 +123,7 @@ const usb_cdc_line_coding_t *usb_cdc_get_line_coding(const usb_cdc_t *cdc);
 uint32_t usb_cdc_available(const usb_cdc_t *cdc);
 uint32_t usb_cdc_read(usb_cdc_t *cdc, uint8_t *buf, uint32_t len);
 int usb_cdc_read_char(usb_cdc_t *cdc);                      /* -1 when nothing is waiting */
+int usb_cdc_peek_char(const usb_cdc_t *cdc);                /* the same character, left where it is */
 void usb_cdc_read_flush(usb_cdc_t *cdc);                    /* discard received data */
 
 /* Transmit side: non-blocking, returns the number of bytes queued. Nothing
