@@ -682,6 +682,16 @@ int usb_cdc_read_char(usb_cdc_t *cdc) {
     return got_one ? c : -1;
 }
 
+int usb_cdc_peek_char(const usb_cdc_t *cdc) {
+    uint8_t c;
+    uint32_t state = usb_lock_enter();
+    bool got_one = usb_ring_buffer_peek(&cdc->rx, &c, 1) == 1;
+
+    usb_lock_exit(state);
+
+    return got_one ? c : -1;
+}
+
 void usb_cdc_read_flush(usb_cdc_t *cdc) {
     uint32_t state = usb_lock_enter();
 

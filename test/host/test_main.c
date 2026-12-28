@@ -968,10 +968,18 @@ TEST(test_cdc_receive_and_flow_control) {
     CHECK_EQ(sim_out_send(CDC_BULK_EP, packet, 10), SIM_OK);
     CHECK_EQ(events.rx_calls, 1);
     CHECK_EQ(usb_cdc_available(&serial), 10);
+
+    /* Peeking shows the next character and takes nothing */
+    CHECK_EQ(usb_cdc_peek_char(&serial), 0);
+    CHECK_EQ(usb_cdc_peek_char(&serial), 0);
+    CHECK_EQ(usb_cdc_available(&serial), 10);
+
     CHECK_EQ(usb_cdc_read_char(&serial), 0);
+    CHECK_EQ(usb_cdc_peek_char(&serial), 1);
     CHECK_EQ(usb_cdc_read(&serial, buf, sizeof(buf)), 9);
     CHECK_EQ(buf[0], 1);
     CHECK_EQ(usb_cdc_read_char(&serial), -1);
+    CHECK_EQ(usb_cdc_peek_char(&serial), -1);
 
     /* A zero-length packet must not stop reception */
     CHECK_EQ(sim_out_send(CDC_BULK_EP, packet, 0), SIM_OK);
