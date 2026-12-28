@@ -28,6 +28,7 @@ static struct {
     uint16_t configuration_len;
     const char *strings[PICO_USB_MAX_STRINGS];      /* index 0 is the LANGID slot */
     uint8_t string_count;
+    bool strings_refused;                           /* PICO_USB_MAX_STRINGS was too small */
     uint8_t manufacturer_index;
     uint8_t product_index;
     uint8_t serial_index;
@@ -40,7 +41,15 @@ static struct {
 /* ------------------------------------------------------------------------- */
 
 uint8_t usb_descriptor_add_string(const char *text) {
-    if (text == NULL || descriptors.string_count >= PICO_USB_MAX_STRINGS) {
+    if (text == NULL) {
+        return 0;
+    }
+
+    /* Index 0 in a descriptor means "no string", which a host accepts for
+     * a name but not for one it needs (NCM's iMACAddress): remembered, and
+     * usb_device_init() stops on it */
+    if (descriptors.string_count >= PICO_USB_MAX_STRINGS) {
+        descriptors.strings_refused = true;
         return 0;
     }
 
@@ -293,6 +302,10 @@ bool usb_descriptors_build(void) {
     usb_ms_os_build();
 
     return true;
+}
+
+bool usb_descriptors_strings_fitted(void) {
+    return !descriptors.strings_refused;
 }
 
 const uint8_t *usb_descriptors_get_device(uint16_t *len) {

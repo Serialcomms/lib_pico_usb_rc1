@@ -20,7 +20,15 @@ usb_device_t usb_device;
 bool usb_class_register(const usb_class_driver_t *driver, void *instance) {
     usb_class_instance_t *slot;
 
-    if (driver == NULL || usb_device.class_count >= PICO_USB_MAX_CLASS_INSTANCES) {
+    if (driver == NULL) {
+        return false;
+    }
+
+    /* The class init functions return nothing, so their callers cannot
+     * tell. Remembered for usb_device_init(), which stops on it: a device
+     * that enumerates without one of its functions looks like a host fault. */
+    if (usb_device.class_count >= PICO_USB_MAX_CLASS_INSTANCES) {
+        usb_device.class_refused = true;
         return false;
     }
 
@@ -464,8 +472,16 @@ void usb_device_init(const usb_device_config_t *config) {
     usb_device.irq_core = usb_core_num();
     memset(&usb_device.stats, 0, sizeof(usb_device.stats));
 
+    if (usb_device.class_refused) {
+        panic("lib_pico_usb: too many class instances (see PICO_USB_MAX_CLASS_INSTANCES)");
+    }
+
     if (!usb_descriptors_build()) {
         panic("lib_pico_usb: descriptors do not fit (see PICO_USB_CONFIG_DESCRIPTOR_MAX)");
+    }
+
+    if (!usb_descriptors_strings_fitted()) {
+        panic("lib_pico_usb: too many strings (see PICO_USB_MAX_STRINGS)");
     }
 
     usb_hw_init();

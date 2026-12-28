@@ -103,6 +103,7 @@ typedef struct {
                                      * order and was put back in step: should stay 0 */
     uint32_t buffer_rearms;         /* buffer armed again because the controller neither held
                                      * nor had transferred it: should stay 0 */
+    uint32_t control_reads_ended_early; /* host sent the status before taking all the data */
     uint32_t remote_wakeups;        /* resumes this device signalled */
 } usb_device_stats_t;
 

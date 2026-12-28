@@ -293,6 +293,117 @@ static const usb_class_driver_t stub_ncm_driver = {
 
 static int stub_instance;
 
+/* ------------------------------------------------------------------------- */
+/* A control read the host ends before taking all the data                   */
+/* ------------------------------------------------------------------------- */
+
+/* USB 2.0 section 8.5.3: the host may send the status packet with data
+ * still to come. The device takes it, and the data it had ready does not
+ * answer the next request. */
+TEST(test_control_read_ended_early_by_the_status_stage) {
+    uint16_t total;
+
+    bring_up_device();
+    CHECK_EQ(enumerate(), SIM_OK);
+
+    CHECK_EQ(sim_get_descriptor(USB_DESCRIPTOR_TYPE_CONFIGURATION, 0, 9, reply, sizeof(reply), &reply_len), SIM_OK);
+    total = (uint16_t) (reply[2] | (reply[3] << 8));
+    CHECK(total > 64);                  /* a data stage of more than one packet */
+
+    /* After one packet of it */
+    CHECK_EQ(sim_control_read_ended_early(0x80, USB_REQUEST_GET_DESCRIPTOR, USB_DESCRIPTOR_TYPE_CONFIGURATION << 8, 0,
+                                          total, 1), SIM_OK);
+    CHECK_EQ(usb_device_get_stats()->control_reads_ended_early, 1);
+
+    /* Before any of it */
+    CHECK_EQ(sim_control_read_ended_early(0x80, USB_REQUEST_GET_DESCRIPTOR, USB_DESCRIPTOR_TYPE_CONFIGURATION << 8, 0,
+                                          total, 0), SIM_OK);
+    CHECK_EQ(usb_device_get_stats()->control_reads_ended_early, 2);
+
+    /* The next request gets its own reply */
+    CHECK_EQ(sim_get_descriptor(USB_DESCRIPTOR_TYPE_DEVICE, 0, 18, reply, sizeof(reply), &reply_len), SIM_OK);
+    CHECK_EQ(reply_len, 18);
+    CHECK_EQ(reply[1], USB_DESCRIPTOR_TYPE_DEVICE);
+
+    /* A read taken to the end is not counted */
+    CHECK_EQ(sim_get_descriptor(USB_DESCRIPTOR_TYPE_CONFIGURATION, 0, total, reply, sizeof(reply), &reply_len), SIM_OK);
+    CHECK_EQ(reply_len, total);
+    CHECK_EQ(usb_device_get_stats()->control_reads_ended_early, 2);
+    CHECK_EQ(usb_device_get_stats()->stalls, 0);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Tables too small for the device                                           */
+/* ------------------------------------------------------------------------- */
+
+static uint8_t greedy_strings;      /* how many the class asks for */
+
+static uint16_t greedy_build_descriptors(void *instance, uint8_t *buf, uint16_t max_len, uint8_t first_interface) {
+    for (uint8_t i = 0; i < greedy_strings; i++) {
+        usb_descriptor_add_string("another");
+    }
+
+    return stub_build_descriptors(instance, buf, max_len, first_interface);
+}
+
+static const usb_class_driver_t greedy_driver = {
+    .name = "Greedy",
+    .interface_count = 1,
+    .build_descriptors = greedy_build_descriptors,
+    .configured = stub_configured,
+};
+
+/* usb_device_init() with the given number of greedy instances; true if it
+ * panicked */
+static bool init_panics(uint8_t instances) {
+    static const usb_device_config_t device_config = {
+        .vendor_id = 0x2E8A,
+        .product_id = 0x000A,
+        .manufacturer = "Serialcomms",
+        .product = PRODUCT_NAME,
+    };
+    jmp_buf catch;
+    bool panicked = true;
+
+    sim_reset();
+    memset(&usb_device, 0, sizeof(usb_device));
+    sim_panic_message[0] = '\0';
+
+    for (uint8_t i = 0; i < instances; i++) {
+        usb_class_register(&greedy_driver, &stub_instance);
+    }
+
+    sim_panic_catch = &catch;
+    if (setjmp(catch) == 0) {
+        usb_device_init(&device_config);
+        panicked = false;
+    }
+    sim_panic_catch = NULL;
+
+    return panicked;
+}
+
+/* A string index of zero where the host needs a string (NCM's iMACAddress)
+ * gives a device that enumerates and then does not work. Stop instead. */
+TEST(test_too_many_strings_stops_at_init) {
+    /* Three device strings and the LANGID slot are taken already */
+    greedy_strings = PICO_USB_MAX_STRINGS - 4;
+    CHECK(!init_panics(1));
+
+    greedy_strings = PICO_USB_MAX_STRINGS - 3;
+    CHECK(init_panics(1));
+    CHECK(strstr(sim_panic_message, "PICO_USB_MAX_STRINGS") != NULL);
+}
+
+/* The class init functions cannot report a refused registration */
+TEST(test_too_many_class_instances_stops_at_init) {
+    greedy_strings = 0;
+    CHECK(!init_panics(PICO_USB_MAX_CLASS_INSTANCES));
+
+    CHECK(init_panics(PICO_USB_MAX_CLASS_INSTANCES + 1));
+    CHECK(strstr(sim_panic_message, "PICO_USB_MAX_CLASS_INSTANCES") != NULL);
+}
+
 /* CDC first, then the stub function, so that the stub's interface number is
  * not zero and the compatible ID section has something to report */
 static void bring_up_device_with_ms_os_function(void) {
@@ -7582,6 +7693,9 @@ int main(void) {
     run_test_abandoned_set_address_does_not_take_effect();
     run_test_only_set_address_raises_transaction_complete();
     run_test_configuration_descriptor();
+    run_test_control_read_ended_early_by_the_status_stage();
+    run_test_too_many_strings_stops_at_init();
+    run_test_too_many_class_instances_stops_at_init();
     run_test_string_descriptors();
     run_test_configuration_and_status();
     run_test_endpoint_halt();

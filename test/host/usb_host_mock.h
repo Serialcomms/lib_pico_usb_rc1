@@ -22,6 +22,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include <setjmp.h>
+
 #include "hardware/structs/usb.h"
 #include "hardware/structs/usb_dpram.h"
 
@@ -44,6 +46,8 @@ void usb_platform_reboot_fallback(uint32_t ms); /* records ms */
 bool usb_platform_defer(void (*fn)(void));     /* fn runs as sim_run_interrupts() ends */
 bool usb_platform_in_deferred(void);
 void panic(const char *fmt, ...);
+extern jmp_buf *sim_panic_catch;    /* set by a test that expects a panic */
+extern char sim_panic_message[160];
 
 /* ---- simulation control ---- */
 
@@ -108,6 +112,8 @@ sim_result_t sim_setup_only(uint8_t bmRequestType, uint8_t bRequest, uint16_t wV
                             uint16_t wLength);
 
 /* Convenience wrappers */
+sim_result_t sim_control_read_ended_early(uint8_t bmRequestType, uint8_t bRequest, uint16_t wValue, uint16_t wIndex,
+                                          uint16_t wLength, uint8_t data_packets);
 sim_result_t sim_get_descriptor(uint8_t type, uint8_t index, uint16_t wLength, uint8_t *reply, uint16_t reply_max,
                                 uint16_t *reply_len);
 sim_result_t sim_set_address(uint8_t address);

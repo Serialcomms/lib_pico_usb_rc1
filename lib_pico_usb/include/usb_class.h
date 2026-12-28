@@ -80,7 +80,8 @@ typedef struct {
 } usb_class_driver_t;
 
 /* Register an instance. Must be called before usb_device_init(). Returns
- * false if PICO_USB_MAX_CLASS_INSTANCES is exceeded. */
+ * false if PICO_USB_MAX_CLASS_INSTANCES is exceeded; usb_device_init() then
+ * panics. */
 bool usb_class_register(const usb_class_driver_t *driver, void *instance);
 
 /* For use in control_request(): accept the request as usual, then call
@@ -91,8 +92,9 @@ bool usb_class_register(const usb_class_driver_t *driver, void *instance);
  * the application if it does not finish. */
 void usb_device_reboot_after_status(bool to_bootsel);
 
-/* Register a string for use in a descriptor; returns its index (0 if the
- * table is full or text is NULL). Call from build_descriptors(). */
+/* Register a string for use in a descriptor; returns its index (0 if text
+ * is NULL). Call from build_descriptors(). If PICO_USB_MAX_STRINGS is
+ * exceeded it returns 0 and usb_device_init() panics. */
 uint8_t usb_descriptor_add_string(const char *text);
 
 /* Helpers for writing descriptors into a buffer */
