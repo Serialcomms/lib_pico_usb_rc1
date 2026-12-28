@@ -6,6 +6,7 @@
  * Endpoint 0: the control transfer state machine.
  *
  *   SETUP -> [DATA IN packets]  -> STATUS OUT (zero-length from host)
+ *            (the host may send the status before it has taken all the data)
  *   SETUP -> [DATA OUT packets] -> STATUS IN  (zero-length to host)
  *   SETUP ->                       STATUS IN
  *
@@ -40,6 +41,7 @@ static struct {
     bool reply_queued;              /* a handler accepted the current request */
     bool dispatching;               /* inside a request handler */
     bool status_in_deferred;        /* status IN to arm once the handler returns */
+    bool status_out_deferred;       /* likewise the status OUT of a data IN stage */
 
     const uint8_t *in_data;
     uint16_t in_remaining;
@@ -133,6 +135,7 @@ void usb_control_stall(void) {
 
     control.stage = STAGE_IDLE;
     control.status_in_deferred = false;
+    control.status_out_deferred = false;
     control.reply_queued = true;        /* the request has been answered, with a STALL */
     usb_device.stats.stalls++;
 }
@@ -179,9 +182,38 @@ static void start_status_in(void) {
     arm_status_in();
 }
 
+static void arm_status_out(void) {
+    ep0_arm(false, 0, true, status_has_follow_up());
+}
+
+/* A host may end a control read before it has taken all the data, by
+ * sending the status packet (USB 2.0 section 8.5.3). The status OUT is
+ * therefore armed for the whole of the data stage. Armed only after the
+ * last data packet, an early status would be NAKed until the host gave the
+ * request up. Inside a handler it waits, as the status IN does. */
+static void start_data_in(void) {
+    control.stage = STAGE_DATA_IN;
+    send_next_in_packet();
+
+    if (control.dispatching) {
+        control.status_out_deferred = true;
+        return;
+    }
+
+    arm_status_out();
+}
+
+/* The data has all gone; the status OUT has been armed since it started */
 static void start_status_out(void) {
     control.stage = STAGE_STATUS_OUT;
-    ep0_arm(false, 0, true, status_has_follow_up());
+}
+
+/* The status arrived with data still to send. The data packet left armed
+ * must not answer the IN token of a later request. */
+static void end_data_in_early(void) {
+    ep0_abort();
+    control.stage = STAGE_IDLE;
+    usb_device.stats.control_reads_ended_early++;
 }
 
 static void receive_next_out_packet(void) {
@@ -237,8 +269,7 @@ void usb_control_send(const void *data, uint16_t len) {
      * has to be an empty one if the data fills whole packets exactly */
     control.in_zero_length_needed = (len < requested) && ((len % USB_HW_EP0_MAX_PACKET) == 0);
 
-    control.stage = STAGE_DATA_IN;
-    send_next_in_packet();
+    start_data_in();
 }
 
 void usb_control_receive(usb_control_receive_callback_t callback, void *context) {
@@ -301,6 +332,7 @@ static void dispatch_request(void) {
 
     control.reply_queued = false;
     control.status_in_deferred = false;
+    control.status_out_deferred = false;
     control.dispatching = true;
 
     if (usb_setup_type(setup) == USB_REQUEST_TYPE_STANDARD) {
@@ -319,6 +351,11 @@ static void dispatch_request(void) {
     if (control.status_in_deferred) {
         control.status_in_deferred = false;
         arm_status_in();
+    }
+
+    if (control.status_out_deferred) {
+        control.status_out_deferred = false;
+        arm_status_out();
     }
 }
 
@@ -391,6 +428,8 @@ void usb_control_handle_buffer_done(bool in) {
         case STAGE_DATA_IN:
             if (in) {
                 handle_data_in_done();
+            } else {
+                end_data_in_early();
             }
             break;
 

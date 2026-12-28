@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <setjmp.h>
 #include <stdarg.h>
 
 #include "usb_host_mock.h"
@@ -169,8 +170,20 @@ void usb_lock_exit(uint32_t state) {
     sim_lock_depth--;
 }
 
+/* A test that expects a panic sets this, and gets the message back through
+ * longjmp() in place of the exit */
+jmp_buf *sim_panic_catch;
+char sim_panic_message[160];
+
 void panic(const char *fmt, ...) {
     va_list args;
+
+    if (sim_panic_catch != NULL) {
+        va_start(args, fmt);
+        vsnprintf(sim_panic_message, sizeof(sim_panic_message), fmt, args);
+        va_end(args);
+        longjmp(*sim_panic_catch, 1);
+    }
 
     va_start(args, fmt);
     fprintf(stderr, "panic: ");
@@ -731,6 +744,32 @@ sim_result_t sim_control(uint8_t bmRequestType, uint8_t bRequest, uint16_t wValu
     }
 
     return status_in_stage();
+}
+
+/* A control read the host ends early: it takes data_packets packets of the
+ * data stage and then sends the status */
+sim_result_t sim_control_read_ended_early(uint8_t bmRequestType, uint8_t bRequest, uint16_t wValue, uint16_t wIndex,
+                                          uint16_t wLength, uint8_t data_packets) {
+    uint8_t packet[64];
+    uint16_t len;
+
+    if (!sim_pullup_on()) {
+        return SIM_NO_DEVICE;
+    }
+
+    send_setup(bmRequestType, bRequest, wValue, wIndex, wLength);
+
+    for (uint8_t i = 0; i < data_packets; i++) {
+        sim_result_t result = in_token(0, packet, &len);
+
+        if (result != SIM_OK) {
+            return result;
+        }
+
+        sim_run_interrupts();
+    }
+
+    return status_out_stage();
 }
 
 /* SETUP alone, with no data or status stage: a host that abandons the

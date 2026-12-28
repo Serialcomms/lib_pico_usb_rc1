@@ -68,6 +68,9 @@ typedef struct {
 } usb_cdc_config_t;
 
 /* Private: do not access the members directly */
+/* A bulk endpoint has two hardware buffers */
+#define USB_CDC_TX_PACKETS_IN_FLIGHT    2
+
 struct usb_cdc {
     usb_cdc_config_t config;
     usb_cdc_callbacks_t callbacks;
@@ -95,6 +98,8 @@ struct usb_cdc {
     uint8_t serial_state;           /* USB_CDC_SERIAL_STATE_* last requested */
     uint8_t serial_state_sent;      /* last value the host was told */
     bool tx_zero_length_needed;     /* last packet sent was full size */
+    uint8_t tx_in_flight_count;     /* packets handed to the endpoint and not yet sent */
+    uint16_t tx_in_flight[USB_CDC_TX_PACKETS_IN_FLIGHT];    /* their lengths, oldest first */
     volatile bool configured;
     volatile bool suspended;        /* bus suspended: the host reads nothing */
     volatile bool detaching;        /* orderly disconnect: serial state held at 0 */

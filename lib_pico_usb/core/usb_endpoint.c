@@ -60,6 +60,38 @@ static inline bool buffer_in_flight(usb_endpoint_t *ep, uint8_t buffer) {
     return (*buffer_control_for(ep, buffer) & USB_BUF_AVAILABLE) != 0;
 }
 
+/* The controller clears AVAILABLE when it has finished with a buffer, and
+ * leaves FULL saying what it did: clear after sending an IN packet, set
+ * after receiving an OUT packet. */
+static bool buffer_transfer_done(usb_endpoint_t *ep, uint8_t buffer) {
+    bool full = (*buffer_control_for(ep, buffer) & USB_BUF_FULL) != 0;
+
+    return usb_endpoint_is_in(ep->address) ? !full : full;
+}
+
+/* A buffer this driver armed which the controller neither holds nor has
+ * transferred: the write that set AVAILABLE did not take. Taken as
+ * finished, an IN packet would be dropped unsent, and whatever lay in an
+ * OUT buffer delivered as a packet from the host. */
+static bool buffer_arm_lost(usb_endpoint_t *ep, uint8_t buffer) {
+    return ep->armed[buffer] && !ep->pending[buffer]
+           && !buffer_in_flight(ep, buffer) && !buffer_transfer_done(ep, buffer);
+}
+
+/* The control word still holds the length, data PID and FULL it was armed
+ * with, so the buffer goes back as it was. Counted: should stay 0. */
+static void buffer_arm_again(usb_endpoint_t *ep, uint8_t buffer) {
+    io_rw_16 *control = buffer_control_for(ep, buffer);
+
+    usb_device.stats.buffer_rearms++;
+    buffer_arm(control, *control);
+}
+
+static bool buffer_finished(usb_endpoint_t *ep, uint8_t buffer) {
+    return ep->armed[buffer] && !ep->pending[buffer]
+           && !buffer_in_flight(ep, buffer) && buffer_transfer_done(ep, buffer);
+}
+
 static inline uint8_t other_buffer(usb_endpoint_t *ep, uint8_t buffer) {
     return (ep->buffer_count == 2) ? (buffer ^ 1) : buffer;
 }
@@ -96,6 +128,7 @@ static void buffers_reset(usb_endpoint_t *ep) {
     ep->next_buffer = 0;
     ep->next_data1 = false;
     ep->out_held = false;
+    ep->out_kept = 0;
     ep->select_buffer0 = true;
 }
 
@@ -326,25 +359,43 @@ static bool abort_usable(void) {
  * while ABORT still holds the endpoint, as ep0_abort() does: released
  * first, a buffer still marked AVAILABLE could take one more packet,
  * which would be ACKed to the host and then dropped. */
-static void buffers_abort(usb_endpoint_t *ep, uint16_t buffer_state) {
+static uint32_t abort_mask(const usb_endpoint_t *ep) {
     uint8_t number = usb_endpoint_number(ep->address);
-    uint32_t mask = 1u << (number * 2 + (usb_endpoint_is_in(ep->address) ? 0 : 1));
-    bool abort_available = abort_usable();
 
-    if (abort_available) {
-        usb_hw_set->abort = mask;
-        while ((usb_hw->abort_done & mask) == 0) {
-            /* a few bus cycles at most */
-        }
+    return 1u << (number * 2 + (usb_endpoint_is_in(ep->address) ? 0 : 1));
+}
+
+/* From here until transfers_release() the controller transfers nothing on
+ * this endpoint, so the buffer control words say what it finished */
+static void transfers_stop(usb_endpoint_t *ep) {
+    uint32_t mask = abort_mask(ep);
+
+    if (!abort_usable()) {
+        return;
     }
+
+    usb_hw_set->abort = mask;
+    while ((usb_hw->abort_done & mask) == 0) {
+        /* a few bus cycles at most */
+    }
+}
+
+static void transfers_release(usb_endpoint_t *ep) {
+    if (!abort_usable()) {
+        return;
+    }
+
+    usb_hw_clear->abort_done = abort_mask(ep);
+    usb_hw_clear->abort = abort_mask(ep);
+}
+
+static void buffers_abort(usb_endpoint_t *ep, uint16_t buffer_state) {
+    transfers_stop(ep);
 
     ep->buffer_control[0] = buffer_state;
     ep->buffer_control[1] = buffer_state;
 
-    if (abort_available) {
-        usb_hw_clear->abort_done = mask;
-        usb_hw_clear->abort = mask;
-    }
+    transfers_release(ep);
 }
 
 void usb_endpoint_close(usb_endpoint_t *ep) {
@@ -424,6 +475,10 @@ uint8_t usb_endpoint_in_free_buffers(const usb_endpoint_t *ep) {
 
 bool usb_endpoint_in_is_idle(const usb_endpoint_t *ep) {
     return armed_count(ep) == 0;
+}
+
+uint8_t usb_endpoint_in_packets_queued(const usb_endpoint_t *ep) {
+    return armed_count(ep);
 }
 
 static void in_arm(usb_endpoint_t *ep, uint8_t buffer, uint16_t len) {
@@ -519,19 +574,28 @@ void usb_endpoint_handle_sof(void) {
 #endif
 }
 
-/* An IN buffer has been sent. Retire every finished buffer in hardware
- * order, then let the owner refill. */
-static void in_handle_buffer_done(usb_endpoint_t *ep) {
-    uint8_t completed = 0;
+/* Retire every sent buffer in hardware order */
+static uint8_t in_retire_sent_buffers(usb_endpoint_t *ep) {
+    uint8_t retired = 0;
 
-    while (ep->armed[ep->next_buffer] && !ep->pending[ep->next_buffer]
-           && !buffer_in_flight(ep, ep->next_buffer)) {
+    while (buffer_finished(ep, ep->next_buffer)) {
         ep->armed[ep->next_buffer] = false;
         ep->next_buffer = other_buffer(ep, ep->next_buffer);
-        completed++;
+        retired++;
     }
 
-    if (completed > 0 && ep->handler.in_ready != NULL) {
+    return retired;
+}
+
+/* An IN buffer has been sent: retire it, then let the owner refill */
+static void in_handle_buffer_done(usb_endpoint_t *ep) {
+    uint8_t retired = in_retire_sent_buffers(ep);
+
+    if (buffer_arm_lost(ep, ep->next_buffer)) {
+        buffer_arm_again(ep, ep->next_buffer);
+    }
+
+    if (retired > 0 && ep->handler.in_ready != NULL) {
         ep->handler.in_ready(ep, ep->context);
     }
 }
@@ -569,7 +633,7 @@ static void out_resync_buffers(usb_endpoint_t *ep) {
         return;
     }
 
-    if (buffer_in_flight(ep, expected) && !buffer_in_flight(ep, other)) {
+    if (buffer_in_flight(ep, expected) && buffer_finished(ep, other)) {
         ep->next_buffer = other;
         usb_device.stats.out_buffer_resyncs++;
     }
@@ -617,6 +681,32 @@ static bool offer_packet(usb_endpoint_t *ep, const uint8_t *packet, uint16_t len
     return true;
 }
 
+/* Packets kept across a clear-halt lie in buffers 0 and 1, in the order
+ * they arrived, with nothing armed. Once the owner has them all, receiving
+ * starts again from buffer 0 and DATA0. */
+static bool out_deliver_kept_packets(usb_endpoint_t *ep) {
+    uint8_t packet[USB_HW_BUFFER_SIZE];
+
+    while (ep->out_kept > 0) {
+        uint16_t len = ep->out_kept_len[ep->out_kept_first];
+
+        usb_dpram_read(packet, dpram_for(ep, ep->out_kept_first), len);
+
+        if (!offer_packet(ep, packet, len)) {
+            return false;
+        }
+
+        ep->out_kept--;
+        ep->out_kept_first++;
+    }
+
+    if (!ep->halted) {
+        out_arm_all_free(ep);
+    }
+
+    return true;
+}
+
 /* Deliver each received packet to the owner in order, copied out of the
  * DPRAM first so that owners may use memcpy() on it. A packet the owner
  * refuses stays in its buffer, the controller NAKs further packets for
@@ -624,9 +714,17 @@ static bool offer_packet(usb_endpoint_t *ep, const uint8_t *packet, uint16_t len
 static void out_deliver_packets(usb_endpoint_t *ep) {
     uint8_t packet[USB_HW_BUFFER_SIZE];
 
+    if (ep->out_kept > 0 && !out_deliver_kept_packets(ep)) {
+        return;
+    }
+
     out_resync_buffers(ep);
 
-    while (ep->armed[ep->next_buffer] && !buffer_in_flight(ep, ep->next_buffer)) {
+    if (buffer_arm_lost(ep, ep->next_buffer)) {
+        buffer_arm_again(ep, ep->next_buffer);
+    }
+
+    while (buffer_finished(ep, ep->next_buffer)) {
         uint8_t buffer = ep->next_buffer;
         uint16_t len = out_packet_length(ep, buffer);
 
@@ -721,7 +819,18 @@ void usb_endpoint_set_halt(usb_endpoint_t *ep, bool halted) {
 
     ep->halted = halted;
 
-    /* Before the buffers are touched, so the owner can unwind whatever it
+    /* The controller is stopped and the packets it did send are retired
+     * before the owner is told, so that usb_endpoint_in_packets_queued()
+     * counts exactly the packets the halt is about to throw away */
+    if (halted) {
+        transfers_stop(ep);
+
+        if (usb_endpoint_is_in(ep->address)) {
+            in_retire_sent_buffers(ep);
+        }
+    }
+
+    /* Before the buffers are emptied, so the owner can unwind whatever it
      * had in flight while the endpoint state still says why */
     if (ep->handler.halted != NULL) {
         ep->handler.halted(ep, ep->context, halted);
@@ -748,6 +857,54 @@ void usb_endpoint_set_halt(usb_endpoint_t *ep, bool halted) {
     }
 }
 
+/* The host was sent an ACK for every packet lying in the buffers of a held
+ * endpoint, so to the host they are delivered. A clear-halt on an endpoint
+ * that is not halted only puts the data toggle back; if the owner takes
+ * one packet at a time (no halted() handler: nothing part-finished to
+ * throw away), the packets must not go with it. After a real halt they do
+ * go: whoever halted the endpoint was abandoning what it had. */
+static bool out_received_packets_outlive_clear_halt(const usb_endpoint_t *ep) {
+    return !usb_endpoint_is_in(ep->address) && !ep->halted && ep->out_held && ep->handler.halted == NULL;
+}
+
+/* Restart the endpoint at buffer 0 and DATA0, with the packets it had
+ * received moved to the front in arrival order and nothing armed. The host
+ * is NAKed until the owner resumes the endpoint and has taken them. */
+static void out_restart_keeping_received_packets(usb_endpoint_t *ep) {
+    uint8_t packets[2][USB_HW_BUFFER_SIZE];
+    uint16_t lens[2];
+    uint8_t count = 0;
+    uint8_t buffer = ep->next_buffer;
+
+    /* Kept already, and nothing has been armed since: the toggle is still
+     * at DATA0 */
+    if (ep->out_kept > 0) {
+        return;
+    }
+
+    /* A packet arriving now is either finished and kept, or not ACKed */
+    transfers_stop(ep);
+
+    while (count < ep->buffer_count && buffer_finished(ep, buffer)) {
+        lens[count] = out_packet_length(ep, buffer);
+        usb_dpram_read(packets[count], dpram_for(ep, buffer), lens[count]);
+        count++;
+        buffer = other_buffer(ep, buffer);
+    }
+
+    buffers_abort(ep, 0);
+    buffers_reset(ep);
+
+    for (uint8_t i = 0; i < count; i++) {
+        usb_dpram_write(dpram_for(ep, i), packets[i], lens[i]);
+        ep->out_kept_len[i] = lens[i];
+    }
+
+    ep->out_kept = count;
+    ep->out_kept_first = 0;
+    ep->out_held = true;
+}
+
 /* CLEAR_FEATURE(ENDPOINT_HALT) from the host. USB 2.0 section 9.4.5: the
  * data toggle goes back to DATA0 whether or not the endpoint was halted,
  * because the host resets its own (libusb_clear_halt, WinUsb_ResetPipe, the
@@ -757,6 +914,11 @@ void usb_endpoint_set_halt(usb_endpoint_t *ep, bool halted) {
  * unwinds whatever it had in flight exactly as for a real halt. */
 void usb_endpoint_handle_clear_halt(usb_endpoint_t *ep) {
     if (ep == NULL || !ep->open) {
+        return;
+    }
+
+    if (out_received_packets_outlive_clear_halt(ep)) {
+        out_restart_keeping_received_packets(ep);
         return;
     }
 

@@ -49,7 +49,11 @@ typedef struct {
      * anything the owner had in flight is gone: an owner sending or
      * receiving a message across several packets drops the part-finished
      * one here. An owner with nothing to unwind - one packet at a time,
-     * like CDC or HID - can leave this NULL. */
+     * like HID - can leave this NULL. For an OUT endpoint, leaving it NULL
+     * also means the packets already received on a held endpoint (one the
+     * owner refused in out_packet()) are kept when the host clears a halt
+     * on an endpoint that was not halted, and offered again on
+     * usb_endpoint_out_resume(). */
     void (*halted)(usb_endpoint_t *ep, void *context, bool halted);
 } usb_endpoint_handler_t;
 
@@ -84,6 +88,11 @@ uint8_t usb_endpoint_in_free_buffers(const usb_endpoint_t *ep);
 
 /* IN: true when nothing is queued or in flight */
 bool usb_endpoint_in_is_idle(const usb_endpoint_t *ep);
+
+/* IN: packets written and not yet sent (0, 1 or 2), oldest first. The
+ * difference from one in_ready() to the next is the number sent. Inside
+ * halted(true) it is the number the halt is about to throw away. */
+uint8_t usb_endpoint_in_packets_queued(const usb_endpoint_t *ep);
 
 /* IN: ask the core to call in_ready() from the USB interrupt. Safe from any
  * context or core; this is how thread code hands new data to the ISR. */

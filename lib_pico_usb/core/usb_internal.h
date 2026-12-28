@@ -93,6 +93,9 @@ struct usb_endpoint {
     uint16_t pending_len[2];            /* IN: length queued but delayed by E15 */
     bool     pending[2];
     bool     out_held;                  /* OUT: owner has not released next_buffer */
+    uint8_t  out_kept;                  /* OUT: packets kept across a clear-halt, nothing armed */
+    uint8_t  out_kept_first;            /* buffer holding the oldest of them */
+    uint16_t out_kept_len[2];
     volatile bool service_requested;    /* IN: owner wants in_ready() */
     volatile bool resume_requested;     /* OUT: owner wants the held packet re-offered */
 
@@ -152,6 +155,7 @@ typedef struct {
 
     usb_class_instance_t classes[PICO_USB_MAX_CLASS_INSTANCES];
     uint8_t class_count;
+    bool class_refused;                 /* usb_class_register() had no room: usb_device_init() stops */
     uint8_t current_class;              /* class whose configured() is running, 0xFF = none */
     uint8_t interface_owner[PICO_USB_MAX_INTERFACES];   /* class index per interface, 0xFF = none */
     uint8_t interface_count;
@@ -214,6 +218,7 @@ bool usb_requests_dispatch_to_class(const usb_setup_packet_t *setup);
 /* ------------------------------------------------------------------------- */
 
 bool usb_descriptors_build(void);
+bool usb_descriptors_strings_fitted(void);
 const uint8_t *usb_descriptors_get_device(uint16_t *len);
 const uint8_t *usb_descriptors_get_configuration(uint16_t *len);
 const uint8_t *usb_descriptors_get_string(uint8_t index, uint16_t *len);

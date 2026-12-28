@@ -659,6 +659,9 @@ static void print_counters(void) {
     printf("in buffer busy    %lu %s\n",
            (unsigned long) usb_device_get_stats()->in_buffer_busy,
            usb_device_get_stats()->in_buffer_busy == 0 ? "ok" : "!!");
+    printf("buffer rearms     %lu %s\n",
+           (unsigned long) usb_device_get_stats()->buffer_rearms,
+           usb_device_get_stats()->buffer_rearms == 0 ? "ok" : "!!");
     printf("\n");
 }
 
