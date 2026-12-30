@@ -153,6 +153,7 @@ typedef struct {
     uint32_t tcp_retransmitted;
     uint32_t tcp_out_of_order;          /* dropped: not the next in sequence */
     uint32_t tcp_resets_sent;
+    uint32_t tcp_replies_suppressed;    /* challenges and resets over their rate limits */
 } ipv4_counters_t;
 
 /* Once, before the link reports up. The link structure is copied. False if

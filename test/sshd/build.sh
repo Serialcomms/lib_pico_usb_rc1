@@ -38,7 +38,7 @@ if [ ! -d "$MBEDTLS/include/mbedtls" ]; then
 fi
 
 # ipv4_context.c is the SDK binding; async_context_fake.c replaces it
-IPV4_SOURCES=$(ls "$IPV4"/core/*.c "$IPV4"/tcp/*.c | grep -v ipv4_context.c)
+IPV4_SOURCES=$(ls "$IPV4"/core/*.c "$IPV4"/udp/*.c "$IPV4"/tcp/*.c | grep -v ipv4_context.c)
 
 OBJ=${TMPDIR:-/tmp}/lib_pico_usb_sshd_mbedtls
 mkdir -p "$OBJ"

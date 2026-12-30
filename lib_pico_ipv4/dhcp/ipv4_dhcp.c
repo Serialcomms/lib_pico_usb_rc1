@@ -31,6 +31,12 @@
 /* Retransmission (RFC 2131 section 4.1): 4 s doubling to 64 s, each
  * randomised by up to a second either way */
 #define RETRY_FIRST_MS                  4000u
+
+/* After a refusal the next DISCOVER waits this long, doubling with each
+ * refusal in a row up to the limit: a server which offers and then refuses
+ * is not asked again every second */
+#define REFUSED_FIRST_MS                1000u
+#define REFUSED_DOUBLINGS_LIMIT         6u
 #define RETRY_LAST_MS                   64000u
 #define RETRY_JITTER_MS                 1000u
 
@@ -74,6 +80,7 @@ static struct {
     ipv4_address_t offered_address;
     ipv4_address_t offering_server;
     uint8_t requests_sent;
+    uint8_t refusals;                   /* NAKs since the last lease */
     uint32_t retry_ms;
 
     ipv4_dhcp_lease_t lease;
@@ -372,6 +379,17 @@ static void begin_discovery(void) {
     begin_discovery_in(ipv4_random() % (PICO_IPV4_DHCP_START_DELAY_MS + 1u));
 }
 
+static void begin_discovery_after_refusal(void) {
+    uint32_t doublings = dhcp.refusals < REFUSED_DOUBLINGS_LIMIT ? dhcp.refusals : REFUSED_DOUBLINGS_LIMIT;
+    uint32_t base_ms = REFUSED_FIRST_MS << doublings;
+
+    if (dhcp.refusals < UINT8_MAX) {
+        dhcp.refusals++;
+    }
+
+    begin_discovery_in(base_ms + ipv4_random() % (REFUSED_FIRST_MS + 1u));
+}
+
 static void discover_again(void) {
     send_discover();
     wait_for(next_retry_ms());
@@ -489,6 +507,7 @@ static void finish_address_check(void) {
 static void take_acknowledgement(const dhcp_reply_t *ack) {
     bool is_new_address = dhcp.state == DHCP_REQUESTING;
 
+    dhcp.refusals = 0;
     record_lease(ack);
     cancel_wait();
     dhcp.elapsed_ms = ipv4_now_ms() - dhcp.request_sent_ms;
@@ -581,7 +600,7 @@ static void on_reply(const dhcp_reply_t *reply) {
         take_acknowledgement(reply);
     } else if (reply->type == DHCP_NAK) {
         if (lose_lease()) {
-            begin_discovery();
+            begin_discovery_after_refusal();
         }
     }
 }

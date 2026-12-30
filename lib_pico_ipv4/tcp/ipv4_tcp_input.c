@@ -126,6 +126,68 @@ static bool parse(const ipv4_packet_t *packet, tcp_segment_t *segment) {
 }
 
 /* ------------------------------------------------------------------------- */
+/* Answers to segments that are not acceptable                               */
+/* ------------------------------------------------------------------------- */
+
+#define CHALLENGE_PERIOD_MS             1000
+
+/* Acknowledge a segment that cannot be used: out of the window, or a reset
+ * or SYN not believed. The real peer answers by putting things right. No
+ * more than PICO_IPV4_TCP_CHALLENGE_LIMIT a second, or forged segments
+ * would each draw a reply (RFC 5961 section 7). */
+static void challenge(ipv4_tcp_connection_t *connection) {
+    uint32_t now = ipv4_now_ms();
+
+    if (now - connection->challenges_since_ms >= CHALLENGE_PERIOD_MS) {
+        connection->challenges_since_ms = now;
+        connection->challenges = 0;
+    }
+
+    if (connection->challenges >= PICO_IPV4_TCP_CHALLENGE_LIMIT) {
+        ipv4_stack.counters.tcp_replies_suppressed++;
+        return;
+    }
+
+    connection->challenges++;
+    connection->ack_pending = true;
+}
+
+/* A token bucket for resets to segments of no connection, as the one for
+ * ICMP errors */
+static struct {
+    uint8_t tokens;
+    uint32_t refilled_ms;
+} reset_budget = { .tokens = PICO_IPV4_TCP_RESET_BURST };
+
+static void refill_reset_budget(void) {
+    uint32_t earned = (ipv4_now_ms() - reset_budget.refilled_ms) / PICO_IPV4_TCP_RESET_INTERVAL_MS;
+
+    if (earned == 0) {
+        return;
+    }
+
+    if (earned >= (uint32_t) (PICO_IPV4_TCP_RESET_BURST - reset_budget.tokens)) {
+        reset_budget.tokens = PICO_IPV4_TCP_RESET_BURST;
+        reset_budget.refilled_ms = ipv4_now_ms();
+    } else {
+        reset_budget.tokens = (uint8_t) (reset_budget.tokens + earned);
+        reset_budget.refilled_ms += earned * PICO_IPV4_TCP_RESET_INTERVAL_MS;
+    }
+}
+
+static void refuse(const tcp_segment_t *segment) {
+    refill_reset_budget();
+
+    if (reset_budget.tokens == 0) {
+        ipv4_stack.counters.tcp_replies_suppressed++;
+        return;
+    }
+
+    reset_budget.tokens--;
+    tcp_send_reset_for(segment);
+}
+
+/* ------------------------------------------------------------------------- */
 /* No connection                                                             */
 /* ------------------------------------------------------------------------- */
 
@@ -143,7 +205,7 @@ static void no_connection_input(const tcp_segment_t *segment) {
         return;
     }
 
-    tcp_send_reset_for(segment);
+    refuse(segment);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -220,7 +282,7 @@ static void syn_sent_input(ipv4_tcp_connection_t *connection, const tcp_segment_
 
     if (acknowledged && !acknowledges_our_syn(connection, segment)) {
         if (!has(segment, TCP_FLAG_RST)) {
-            tcp_send_reset_for(segment);
+            refuse(segment);
         }
 
         return;
@@ -329,7 +391,7 @@ static void trim_to_expected(ipv4_tcp_connection_t *connection, tcp_segment_t *s
  * reset that is exact. */
 static void reset_input(ipv4_tcp_connection_t *connection, const tcp_segment_t *segment) {
     if (segment->sequence != connection->rcv_nxt) {
-        connection->ack_pending = true;
+        challenge(connection);
         return;
     }
 
@@ -464,7 +526,7 @@ static void on_duplicate_acknowledgement(ipv4_tcp_connection_t *connection) {
 static bool complete_passive_open(ipv4_tcp_connection_t *connection, const tcp_segment_t *segment) {
     if (SEQ_LEQ(segment->acknowledgement, connection->snd_una)
         || SEQ_GT(segment->acknowledgement, connection->snd_max)) {
-        tcp_send_reset_for(segment);
+        refuse(segment);
         return false;
     }
 
@@ -487,7 +549,7 @@ static bool acknowledgement_input(ipv4_tcp_connection_t *connection, const tcp_s
      * nothing in the segment is used */
     if (SEQ_GT(segment->acknowledgement, connection->snd_max)
         || SEQ_LT(segment->acknowledgement, connection->snd_una - connection->max_window)) {
-        connection->ack_pending = true;
+        challenge(connection);
         return false;
     }
 
@@ -621,7 +683,7 @@ static void synchronized_input(ipv4_tcp_connection_t *connection, tcp_segment_t 
 
     if (!is_acceptable(connection, segment)) {
         if (!has(segment, TCP_FLAG_RST)) {
-            connection->ack_pending = true;
+            challenge(connection);
         }
 
         return;
@@ -634,7 +696,7 @@ static void synchronized_input(ipv4_tcp_connection_t *connection, tcp_segment_t 
 
     /* RFC 5961 section 4: a SYN on an open connection is challenged */
     if (has(segment, TCP_FLAG_SYN)) {
-        connection->ack_pending = true;
+        challenge(connection);
         return;
     }
 

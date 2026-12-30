@@ -25,7 +25,7 @@ OUT=${OUT:-${TMPDIR:-/tmp}/lib_pico_usb_ssh_harness}
 OUT="${TMPDIR:-/tmp}/lib_pico_usb_sshd_harness" "$SSHD/build.sh" "$SDK" >/dev/null
 OBJ=${TMPDIR:-/tmp}/lib_pico_usb_sshd_mbedtls
 
-IPV4_SOURCES=$(ls "$IPV4"/core/*.c "$IPV4"/tcp/*.c | grep -v ipv4_context.c)
+IPV4_SOURCES=$(ls "$IPV4"/core/*.c "$IPV4"/udp/*.c "$IPV4"/tcp/*.c | grep -v ipv4_context.c)
 MBEDTLS_FLAGS="-I$LIB/ssh -I$MBEDTLS/include -DMBEDTLS_CONFIG_FILE=\"mbedtls_config.h\""
 
 # shellcheck disable=SC2086

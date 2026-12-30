@@ -473,8 +473,13 @@ static uint8_t retransmit_limit(const ipv4_tcp_connection_t *connection) {
 /* RFC 5681 section 3.1: back to one segment, and from the oldest
  * unacknowledged byte */
 static void go_back(ipv4_tcp_connection_t *connection) {
-    tcp_reduce_threshold(connection);
-    connection->cwnd = connection->send_mss;
+    /* A probe of a closed window that went unanswered is not a segment
+     * lost to congestion: the window the peer reopens is used in full */
+    if (connection->snd_wnd != 0) {
+        tcp_reduce_threshold(connection);
+        connection->cwnd = connection->send_mss;
+    }
+
     connection->duplicate_acks = 0;
     connection->snd_nxt = connection->snd_una;
 

@@ -85,14 +85,21 @@ char *ipv4_inet_ntoa_r(struct ipv4_in_addr address, char *text, size_t size) {
 static struct {
     bool busy;
     bool answered;
+    uintptr_t asked;                    /* counts the questions: an answer names its own */
     ipv4_dns_result_t result;
     ipv4_address_t address;
 } lookup;
 
-/* In the async context. The resolver always answers, with a time-out if
- * nothing else. */
+/* Longer than the resolver takes to give up. It answers by then unless
+ * ipv4_init() replaced the stack, which forgets the question. */
+#define LOOKUP_WAIT_LIMIT_MS            20000u
+
+/* In the async context. An answer to a question no longer waited for is
+ * dropped. */
 static void on_resolved(ipv4_dns_result_t result, ipv4_address_t address, void *context) {
-    (void) context;
+    if ((uintptr_t) context != lookup.asked) {
+        return;
+    }
 
     lookup.result = result;
     lookup.address = address;
@@ -100,12 +107,17 @@ static void on_resolved(ipv4_dns_result_t result, ipv4_address_t address, void *
     sockets_platform_signal(SOCKETS_LOOKUP_WAITER);
 }
 
-static void wait_for_answer(void) {
-    while (!lookup.answered) {
+/* Lock held. False if no answer came. */
+static bool wait_for_answer(void) {
+    bool signalled = true;
+
+    while (!lookup.answered && signalled) {
         sockets_unlock();
-        (void) sockets_platform_wait(SOCKETS_LOOKUP_WAITER, SOCKETS_WAIT_FOREVER);
+        signalled = sockets_platform_wait(SOCKETS_LOOKUP_WAITER, LOOKUP_WAIT_LIMIT_MS);
         sockets_lock();
     }
+
+    return lookup.answered;
 }
 
 static int lookup_error(ipv4_dns_result_t result) {
@@ -123,19 +135,27 @@ static int lookup_error(ipv4_dns_result_t result) {
 
 /* Lock held. Zero, or an IPV4_EAI_ code. */
 static int resolve_name(const char *name, ipv4_address_t *address) {
+    bool answered;
+
     if (lookup.busy || !sockets_can_wait()) {
         return IPV4_EAI_AGAIN;
     }
 
     lookup.answered = false;
+    lookup.asked++;
 
-    if (!ipv4_dns_resolve(name, on_resolved, NULL)) {
+    if (!ipv4_dns_resolve(name, on_resolved, (void *) lookup.asked)) {
         return IPV4_EAI_FAIL;
     }
 
     lookup.busy = true;
-    wait_for_answer();
+    answered = wait_for_answer();
     lookup.busy = false;
+
+    if (!answered) {
+        lookup.asked++;                 /* a late answer is to no question */
+        return IPV4_EAI_AGAIN;
+    }
 
     *address = lookup.address;
     return lookup_error(lookup.result);

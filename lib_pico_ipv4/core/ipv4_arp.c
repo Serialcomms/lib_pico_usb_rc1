@@ -43,6 +43,10 @@
  * between one and two seconds, never less than one */
 #define ARP_REQUEST_HOLD_TICKS          2
 
+/* A neighbour heard from this recently is in use, and keeps its entry
+ * against a sender nobody asked about */
+#define ARP_IN_USE_SECONDS              5
+
 typedef enum {
     ENTRY_FREE,
     ENTRY_PENDING,                      /* asked for, not yet answered */
@@ -135,6 +139,25 @@ static arp_entry_t *entry_to_replace(void) {
     arp_entry_t *entry = find_free_entry();
 
     return entry != NULL ? entry : find_oldest_neighbour();
+}
+
+/* Where a sender this host did not ask about may go: a free entry, or that
+ * of a neighbour gone quiet. Traffic keeps an entry young, so a station in
+ * conversation is not pushed out by ARP packets from invented senders, and
+ * with it every segment until the next request is answered. The sender
+ * left out is asked for if it is ever sent to. */
+static arp_entry_t *entry_for_unasked_sender(void) {
+    arp_entry_t *entry = find_free_entry();
+
+    if (entry == NULL) {
+        entry = find_oldest_neighbour();
+
+        if (entry != NULL && entry->age_seconds < ARP_IN_USE_SECONDS) {
+            entry = NULL;
+        }
+    }
+
+    return entry;
 }
 
 /* Requests may hold half the table. Any packet that draws a reply to an
@@ -345,9 +368,9 @@ static bool is_neighbour_address(ipv4_address_t address) {
 /* RFC 826's merge: refresh a known sender from any packet, learn a new one
  * only from a packet addressed to this host. A sender address of zero is an
  * address probe (RFC 5227) and names nobody. The answer to a request finds
- * its pending entry here and resolves it. With every entry pending, a new
- * sender is not learned; nor is one whose address is not of this link,
- * which would only push a real neighbour out of the table. */
+ * its pending entry here and resolves it. With every entry pending or in
+ * use, a new sender is not learned; nor is one whose address is not of this
+ * link, which would only push a real neighbour out of the table. */
 static void learn_sender(ipv4_address_t sender_address, const uint8_t *sender_mac, bool for_this_host) {
     arp_entry_t *entry;
 
@@ -358,7 +381,7 @@ static void learn_sender(ipv4_address_t sender_address, const uint8_t *sender_ma
     entry = find_entry(sender_address);
 
     if (entry == NULL && for_this_host && is_neighbour_address(sender_address)) {
-        entry = entry_to_replace();
+        entry = entry_for_unasked_sender();
     }
 
     if (entry != NULL) {
