@@ -34,7 +34,7 @@ GROUPS = [
     ("lwIP glue (lib_pico_usb)", r"usb_ncm_lwip"),
     ("ipv4: TCP", r"lib_pico_ipv4/tcp/"),
     ("ipv4: IPv4, ARP, ICMP, IGMP, stack", r"lib_pico_ipv4/core/ipv4_(ip|arp|icmp|ethernet|multicast|stack|checksum|context|output|link_watch)"),
-    ("ipv4: UDP", r"lib_pico_ipv4/core/ipv4_udp"),
+    ("ipv4: UDP", r"lib_pico_ipv4/udp/ipv4_udp"),
     ("ipv4: DHCP", r"lib_pico_ipv4/dhcp/"),
     ("ipv4: DNS", r"lib_pico_ipv4/dns/ipv4_dns\.c"),
     ("ipv4: DNS message (shared with mDNS)", r"lib_pico_ipv4/dns/ipv4_dns_message"),

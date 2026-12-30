@@ -73,6 +73,25 @@
 #define PICO_IPV4_ICMP_ERROR_BURST      6
 #endif
 
+/* A connection answers this many unacceptable segments a second with an
+ * acknowledgement, and no more (RFC 5961 section 7). Counted for each
+ * connection by itself: a count shared between them would tell one peer
+ * about another's sequence numbers. */
+#ifndef PICO_IPV4_TCP_CHALLENGE_LIMIT
+#define PICO_IPV4_TCP_CHALLENGE_LIMIT   10
+#endif
+
+/* Resets for segments which belong to no connection are sent no faster
+ * than one in this time, after a burst of PICO_IPV4_TCP_RESET_BURST: the
+ * stack is not to be an echo for forged segments. */
+#ifndef PICO_IPV4_TCP_RESET_INTERVAL_MS
+#define PICO_IPV4_TCP_RESET_INTERVAL_MS 100
+#endif
+
+#ifndef PICO_IPV4_TCP_RESET_BURST
+#define PICO_IPV4_TCP_RESET_BURST       10
+#endif
+
 /* How long the DHCP client waits for an answer to its ARP probe of a newly
  * leased address before using it (RFC 2131 section 4.4.1). If another
  * station answers, the address is declined. 0: no probe. */

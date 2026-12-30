@@ -93,6 +93,8 @@ struct ipv4_tcp_connection {
     bool receive_paused;                /* the application took less than offered */
     bool resumed_while_offered;         /* ipv4_tcp_receive_resume() from inside received */
     bool ack_pending;                   /* something arrived that must be acknowledged */
+    uint8_t challenges;                 /* unacceptable segments answered in this second */
+    uint32_t challenges_since_ms;       /* when that second began */
     bool receive_limited;               /* the application says how much it can hold */
     bool space_set_while_offered;       /* ipv4_tcp_set_receive_space() from inside received */
     uint16_t receive_space;             /* what it can hold now */

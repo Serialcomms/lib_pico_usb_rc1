@@ -36,12 +36,14 @@ if (NOT TARGET pico_ipv4)
         ${CMAKE_CURRENT_LIST_DIR}/core/ipv4_ip.c
         ${CMAKE_CURRENT_LIST_DIR}/core/ipv4_icmp.c
         ${CMAKE_CURRENT_LIST_DIR}/core/ipv4_multicast.c
-        ${CMAKE_CURRENT_LIST_DIR}/core/ipv4_udp.c
         ${CMAKE_CURRENT_LIST_DIR}/core/ipv4_checksum.c
+        ${CMAKE_CURRENT_LIST_DIR}/udp/ipv4_udp.c
     )
 
+    # core: the stack's internal header, for udp/
     target_include_directories(pico_ipv4 INTERFACE
         ${CMAKE_CURRENT_LIST_DIR}/include
+        ${CMAKE_CURRENT_LIST_DIR}/core
     )
 
     # The default context is a threadsafe background one of the stack's own

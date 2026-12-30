@@ -48,7 +48,7 @@ trap 'cleanup; exit 130' INT
 trap 'cleanup; exit 143' TERM
 
 build() {
-    SOURCES=$(ls "$LIB"/core/*.c "$LIB"/tcp/*.c | grep -v ipv4_context.c)
+    SOURCES=$(ls "$LIB"/core/*.c "$LIB"/udp/*.c "$LIB"/tcp/*.c | grep -v ipv4_context.c)
 
     # shellcheck disable=SC2086  # the source list must split
     ${CC:-cc} -std=gnu11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer \

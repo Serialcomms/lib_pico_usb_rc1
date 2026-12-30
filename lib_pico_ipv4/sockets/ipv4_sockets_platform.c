@@ -3,9 +3,13 @@
  *
  * SPDX-License-Identifier: BSD-3-Clause
  *
- * Waiting, on the Pico SDK: a binary semaphore for each waiter. A release
- * with no one waiting leaves the permit for the next acquire, so an event
- * between a call's check and its wait is not lost.
+ * Waiting, on the Pico SDK: a semaphore for each waiter. A release with no
+ * one waiting leaves the permit for the next acquire, so an event between
+ * a call's check and its wait is not lost.
+ *
+ * Both cores may wait on one side of one socket, so an event gives a permit
+ * for each. A lone waiter then wakes once more than it need, finds nothing
+ * and waits again.
  */
 
 #include "pico/sync.h"
@@ -17,7 +21,7 @@ static semaphore_t waiters[SOCKETS_WAITERS];
 
 void sockets_platform_init(void) {
     for (unsigned i = 0; i < SOCKETS_WAITERS; i++) {
-        sem_init(&waiters[i], 0, 1);
+        sem_init(&waiters[i], 0, SOCKETS_THREADS);
     }
 }
 
@@ -30,7 +34,9 @@ unsigned sockets_platform_thread(void) {
 }
 
 void sockets_platform_signal(unsigned waiter) {
-    sem_release(&waiters[waiter]);
+    for (unsigned thread = 0; thread < SOCKETS_THREADS; thread++) {
+        (void) sem_release(&waiters[waiter]);       /* refused once every thread has a permit */
+    }
 }
 
 bool sockets_platform_wait(unsigned waiter, uint32_t ms) {
