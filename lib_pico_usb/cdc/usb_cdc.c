@@ -95,6 +95,8 @@ static uint16_t write_functional_union(uint8_t *buf, uint8_t comm_interface, uin
 
 static uint16_t cdc_build_descriptors(void *instance, uint8_t *buf, uint16_t max_len, uint8_t first_interface) {
     usb_cdc_t *cdc = instance;
+    uint8_t notification_number;
+    uint8_t data_number;
     uint8_t name_index;
     uint16_t offset = 0;
 
@@ -104,8 +106,16 @@ static uint16_t cdc_build_descriptors(void *instance, uint8_t *buf, uint16_t max
 
     cdc->comm_interface = first_interface;
     cdc->data_interface = (uint8_t) (first_interface + 1);
-    cdc->notification_address = (uint8_t) (usb_endpoint_allocate_number() | USB_ENDPOINT_DIRECTION_IN);
-    cdc->in_address = (uint8_t) (usb_endpoint_allocate_number() | USB_ENDPOINT_DIRECTION_IN);
+    notification_number = usb_endpoint_allocate_number();
+    data_number = usb_endpoint_allocate_number();
+
+    /* No endpoint numbers left: too many class instances for the controller */
+    if (notification_number == 0 || data_number == 0) {
+        return 0;
+    }
+
+    cdc->notification_address = (uint8_t) (notification_number | USB_ENDPOINT_DIRECTION_IN);
+    cdc->in_address = (uint8_t) (data_number | USB_ENDPOINT_DIRECTION_IN);
     cdc->out_address = (uint8_t) (usb_endpoint_number(cdc->in_address) | USB_ENDPOINT_DIRECTION_OUT);
 
     name_index = usb_descriptor_add_string(cdc->config.name);

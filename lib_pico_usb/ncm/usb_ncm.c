@@ -50,6 +50,7 @@
  * an 8-byte payload */
 #define NCM_NOTIFICATION_PACKET_SIZE    16
 #define NCM_BULK_PACKET_SIZE            64
+#define NCM_ETHERNET_HEADER_LENGTH      14
 #define NCM_NOTIFICATION_INTERVAL_MS    16
 
 #define NCM_CDC_BCD_VERSION             0x0120
@@ -321,6 +322,8 @@ static uint16_t build_data_interface(usb_ncm_t *ncm, uint8_t *buf) {
 
 static uint16_t ncm_build_descriptors(void *instance, uint8_t *buf, uint16_t max_len, uint8_t first_interface) {
     usb_ncm_t *ncm = instance;
+    uint8_t notification_number;
+    uint8_t data_number;
     uint8_t name_index;
     uint8_t mac_string_index;
     uint16_t offset = 0;
@@ -331,8 +334,16 @@ static uint16_t ncm_build_descriptors(void *instance, uint8_t *buf, uint16_t max
 
     ncm->comm_interface = first_interface;
     ncm->data_interface = (uint8_t) (first_interface + 1);
-    ncm->notification_address = (uint8_t) (usb_endpoint_allocate_number() | USB_ENDPOINT_DIRECTION_IN);
-    ncm->in_address = (uint8_t) (usb_endpoint_allocate_number() | USB_ENDPOINT_DIRECTION_IN);
+    notification_number = usb_endpoint_allocate_number();
+    data_number = usb_endpoint_allocate_number();
+
+    /* No endpoint numbers left: too many class instances for the controller */
+    if (notification_number == 0 || data_number == 0) {
+        return 0;
+    }
+
+    ncm->notification_address = (uint8_t) (notification_number | USB_ENDPOINT_DIRECTION_IN);
+    ncm->in_address = (uint8_t) (data_number | USB_ENDPOINT_DIRECTION_IN);
     ncm->out_address = (uint8_t) (usb_endpoint_number(ncm->in_address) | USB_ENDPOINT_DIRECTION_OUT);
 
     name_index = usb_descriptor_add_string(ncm->config.name);
@@ -669,8 +680,9 @@ static bool rx_nth16_is_valid(const uint8_t *block, uint16_t received, uint16_t 
 }
 
 static bool rx_datagram_is_valid(uint16_t index, uint16_t length, uint16_t block_length) {
-    /* A zero-length datagram carries nothing and is not allowed */
-    if (length == 0 || length > PICO_USB_NCM_MTU) {
+    /* An Ethernet frame is at least its header (NCM 1.0 section 3.3.1
+     * takes zero for the end of the table), and at most the MTU */
+    if (length < NCM_ETHERNET_HEADER_LENGTH || length > PICO_USB_NCM_MTU) {
         return false;
     }
 
@@ -890,9 +902,21 @@ static bool rx_block_is_complete(const usb_ncm_t *ncm, uint16_t len) {
      * 5.8.3), and a block whose length the header has already told us is
      * complete as soon as that many bytes have arrived - the empty packet
      * the host sends after a block that is a multiple of 64 bytes then
-     * arrives with nothing accumulated and is ignored. */
+     * arrives with nothing accumulated and is ignored. A transfer of
+     * dwNtbOutMaxSize ends with neither (NCM 1.0 table 3-1), which is how a
+     * block of that size with no length in its header ends. */
     return len < NCM_BULK_PACKET_SIZE
-           || (ncm->rx_block_length != 0 && ncm->rx_ntb_len >= ncm->rx_block_length);
+           || (ncm->rx_block_length != 0 && ncm->rx_ntb_len >= ncm->rx_block_length)
+           || ncm->rx_ntb_len >= PICO_USB_NCM_NTB_OUT_SIZE;
+}
+
+/* A full packet took the transfer past the end of the block: the host is
+ * padding it, and the padding runs on to a short packet. A transfer that
+ * has reached dwNtbOutMaxSize is over without one. */
+static bool rx_transfer_runs_past_block(const usb_ncm_t *ncm, uint16_t len) {
+    return len >= NCM_BULK_PACKET_SIZE
+           && ncm->rx_block_length != 0 && ncm->rx_ntb_len > ncm->rx_block_length
+           && ncm->rx_ntb_len < PICO_USB_NCM_NTB_OUT_SIZE;
 }
 
 static bool rx_out_packet(usb_endpoint_t *ep, void *context, const uint8_t *data, uint16_t len) {
@@ -936,7 +960,12 @@ static bool rx_out_packet(usb_endpoint_t *ep, void *context, const uint8_t *data
     }
 
     if (rx_block_is_complete(ncm, len)) {
+        bool padded = rx_transfer_runs_past_block(ncm, len);
+
         rx_complete_block(ncm, len);
+
+        /* Not a new block: the rest of this one's transfer */
+        ncm->rx_discarding = ncm->rx_discarding || padded;
     }
 
     return true;
@@ -988,20 +1017,25 @@ static void notification_send_pending(usb_ncm_t *ncm) {
         return;
     }
 
-    if (ncm->link_up && !ncm->speed_sent) {
+    /* link_up is set from thread context on either core. One reading is
+     * used throughout: were it read again after sending, a change in
+     * between would be recorded as told to the host when it was not. */
+    bool link_up = ncm->link_up;
+
+    if (link_up && !ncm->speed_sent) {
         ncm->speed_sent = notification_send_speed_change(ncm);
         return;
     }
 
-    if (ncm->link_up != ncm->connection_sent) {
-        if (!notification_send_network_connection(ncm, ncm->link_up)) {
+    if (link_up != ncm->connection_sent) {
+        if (!notification_send_network_connection(ncm, link_up)) {
             return;
         }
 
-        ncm->connection_sent = ncm->link_up;
+        ncm->connection_sent = link_up;
 
         /* A link that comes back up reports its speed again */
-        if (!ncm->link_up) {
+        if (!link_up) {
             ncm->speed_sent = false;
         }
     }

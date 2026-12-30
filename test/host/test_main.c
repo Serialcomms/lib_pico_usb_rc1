@@ -4323,6 +4323,55 @@ TEST(test_ncm_receive_block_length_zero) {
     CHECK_EQ(usb_ncm_read_frame(&net, out, sizeof(out)), sizeof(malformed_frame));
 }
 
+/* Full packets only: a transfer the host has not ended */
+static void send_full_packets(const uint8_t *data, uint16_t len) {
+    for (uint16_t sent = 0; sent < len; sent = (uint16_t) (sent + 64)) {
+        CHECK_EQ(sim_out_send(NCM_BULK_EP, data + sent, 64), SIM_OK);
+    }
+}
+
+/* A block of the largest size ends its transfer with no short packet, and
+ * with no length in its header there is nothing else to end it */
+TEST(test_ncm_receive_full_size_block_with_no_length_completes) {
+    uint16_t ndp;
+
+    bring_up_ncm(&ncm_polled_callbacks);
+    CHECK_EQ(enumerate(), SIM_OK);
+    ncm_enable_data();
+
+    memset(malformed_block, 0, sizeof(malformed_block));
+    (void) malformed_build(&ndp);
+    ntb_write16(malformed_block + NTH_BLOCK_LENGTH_OFFSET, 0);
+    send_full_packets(malformed_block, sizeof(malformed_block));
+
+    CHECK_EQ(usb_ncm_frames_received(&net), 2);
+}
+
+/* What follows wBlockLength in a transfer is padding, however much it looks
+ * like a block. The next transfer is read as usual. Frames are pushed, so
+ * that none waits and holds the rest of the transfer back. */
+TEST(test_ncm_receive_bytes_past_the_block_length_are_not_a_block) {
+    static uint8_t transfer[4 * 64 * 4];
+    uint16_t ndp;
+    uint16_t len;
+    uint16_t padded;
+
+    bring_up_ncm(&ncm_pushed_callbacks);
+    CHECK_EQ(enumerate(), SIM_OK);
+    ncm_enable_data();
+
+    len = malformed_build(&ndp);
+    padded = (uint16_t) ((len + 63u) / 64u * 64u);     /* the copy starts a packet, as a block would */
+    CHECK(len % 64 != 0 && (unsigned) padded + len <= sizeof(transfer));
+    memcpy(transfer, malformed_block, len);
+    memcpy(transfer + padded, malformed_block, len);
+    CHECK_EQ(ntb_send(NCM_BULK_EP, transfer, (uint16_t) (padded + len)), SIM_OK);
+    CHECK_EQ(ncm_events.frame_calls, 2);
+
+    CHECK_EQ(ntb_send(NCM_BULK_EP, malformed_block, len), SIM_OK);
+    CHECK_EQ(ncm_events.frame_calls, 4);
+}
+
 TEST(test_ncm_receive_rejects_malformed_header) {
     uint16_t len;
     uint16_t ndp;
@@ -4484,6 +4533,12 @@ TEST(test_ncm_receive_rejects_malformed_datagrams) {
     entry = (uint16_t) (ndp + NDP_FIRST_ENTRY_OFFSET);
     ntb_write16(malformed_block + entry, 4);
     expect_rejected("datagram index inside the NTH", len);
+
+    /* Too short to hold an Ethernet header */
+    len = malformed_build(&ndp);
+    entry = (uint16_t) (ndp + NDP_FIRST_ENTRY_OFFSET);
+    ntb_write16(malformed_block + entry + 2, 13);
+    expect_rejected("datagram shorter than an Ethernet header", len);
 
     /* A length that runs off the end from a valid start */
     len = malformed_build(&ndp);
@@ -7805,6 +7860,8 @@ int main(void) {
     run_test_ncm_receive_flow_control();
     run_test_ncm_receive_chained_pointer_tables();
     run_test_ncm_receive_block_length_zero();
+    run_test_ncm_receive_full_size_block_with_no_length_completes();
+    run_test_ncm_receive_bytes_past_the_block_length_are_not_a_block();
     run_test_ncm_receive_rejects_malformed_header();
     run_test_ncm_receive_rejects_malformed_pointer_table();
     run_test_ncm_receive_rejects_malformed_datagrams();
