@@ -31,6 +31,14 @@ static void usb_hw_set_buffer_control_delay(void) {
     uint32_t usb_hz = clock_get_hz(clk_usb);
     uint32_t cycles = USB_HW_BUFFER_CONTROL_DELAY_MIN_CYCLES;
 
+#if defined(PICO_RP2350) && PICO_RP2350
+    /* RP2350-E12: status signals crossing from clk_usb are missed unless
+     * clk_sys is the faster clock */
+    if (sys_hz <= usb_hz) {
+        panic("lib_pico_usb: clk_sys must be faster than clk_usb (RP2350-E12)");
+    }
+#endif
+
     if (usb_hz != 0) {
         uint64_t needed = ((uint64_t) USB_HW_BUFFER_CONTROL_USB_CYCLES * sys_hz + usb_hz - 1) / usb_hz;
 

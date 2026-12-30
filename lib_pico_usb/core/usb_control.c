@@ -108,6 +108,11 @@ static void ep0_abort(void) {
     *ep0_control(true) = 0;
     *ep0_control(false) = 0;
 
+    /* A buffer the host took between its new SETUP and this abort has set
+     * its done bit. It belongs to the abandoned transfer: left set, it
+     * would be read as the first buffer of the new one. */
+    usb_hw_clear->buf_status = USB_BUFF_STATUS_EP0_IN_BITS | USB_BUFF_STATUS_EP0_OUT_BITS;
+
     if (abort_available) {
         usb_hw_clear->abort_done = mask;
         usb_hw_clear->abort = mask;
