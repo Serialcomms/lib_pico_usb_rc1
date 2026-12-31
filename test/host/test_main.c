@@ -1384,6 +1384,35 @@ TEST(test_setup_interrupting_a_transfer) {
     CHECK_EQ(reply_len, 18);
 }
 
+/* The last packet of the old data stage completes as the SETUP is taken,
+ * after this interrupt's look at the buffers. The abort clears it, or the
+ * next interrupt would count it as a packet of the new transfer. The SETUP
+ * left in the buffer is read again, which does for the new request. */
+TEST(test_setup_abort_clears_endpoint_0_completions) {
+    const uint32_t ep0_bits = USB_BUFF_STATUS_EP0_IN_BITS | USB_BUFF_STATUS_EP0_OUT_BITS;
+
+    bring_up_device();
+    sim_bus_reset();
+    CHECK_EQ(sim_setup_only(0x80, USB_REQUEST_GET_DESCRIPTOR, USB_DESCRIPTOR_TYPE_CONFIGURATION << 8, 0, 255), SIM_OK);
+
+    usb_hw->buf_status |= USB_BUFF_STATUS_EP0_IN_BITS;
+    usb_control_handle_setup();
+    sim_apply_aliases();
+
+    CHECK_EQ(usb_hw->buf_status & ep0_bits, 0);
+
+    CHECK_EQ(sim_get_descriptor(USB_DESCRIPTOR_TYPE_DEVICE, 0, 18, reply, sizeof(reply), &reply_len), SIM_OK);
+    CHECK_EQ(reply_len, 18);
+}
+
+/* RP2350-E12: usb_hw_init() panics on an RP2350 when this is false */
+TEST(test_e12_needs_the_system_clock_faster_than_the_usb_clock) {
+    CHECK(usb_hw_clocks_avoid_e12(150000000, 48000000));
+    CHECK(usb_hw_clocks_avoid_e12(48000001, 48000000));
+    CHECK(!usb_hw_clocks_avoid_e12(48000000, 48000000));
+    CHECK(!usb_hw_clocks_avoid_e12(12000000, 48000000));
+}
+
 /* ------------------------------------------------------------------------- */
 
 TEST(test_cdc_zero_length_packet_ends_transfer) {
@@ -7807,6 +7836,8 @@ int main(void) {
     run_test_bus_reset_ends_suspend();
     run_test_remote_wakeup_ends_suspend();
     run_test_setup_interrupting_a_transfer();
+    run_test_setup_abort_clears_endpoint_0_completions();
+    run_test_e12_needs_the_system_clock_faster_than_the_usb_clock();
     run_test_cdc_zero_length_packet_ends_transfer();
     run_test_cdc_held_packet_released_by_empty_read();
     run_test_cdc_reader_in_refusal_window_does_not_stall();

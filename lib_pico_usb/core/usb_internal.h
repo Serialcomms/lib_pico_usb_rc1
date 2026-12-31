@@ -176,6 +176,7 @@ extern usb_device_t usb_device;
 /* ------------------------------------------------------------------------- */
 
 void usb_hw_init(void);
+bool usb_hw_clocks_avoid_e12(uint32_t sys_hz, uint32_t usb_hz);
 void usb_hw_connect(void);
 void usb_hw_disconnect(void);
 void usb_hw_set_address(uint8_t address);
