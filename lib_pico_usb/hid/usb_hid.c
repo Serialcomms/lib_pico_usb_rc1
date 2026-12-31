@@ -432,10 +432,14 @@ void usb_hid_init(usb_hid_t *hid, const usb_hid_config_t *config) {
     hid->protocol = USB_HID_PROTOCOL_MODE_REPORT;
     usb_lock_init();
 
-    if (remember_instance(hid)) {
-        pending_report[instance_index(hid)].pending = false;
-        usb_class_register(&hid_class_driver, hid);
+    /* As the core does for the class table: a device that enumerates
+     * without one of its functions looks like a host fault */
+    if (!remember_instance(hid)) {
+        panic("lib_pico_usb: too many HID instances (see PICO_USB_MAX_CLASS_INSTANCES)");
     }
+
+    pending_report[instance_index(hid)].pending = false;
+    usb_class_register(&hid_class_driver, hid);
 }
 
 void usb_hid_set_callbacks(usb_hid_t *hid, const usb_hid_callbacks_t *callbacks) {

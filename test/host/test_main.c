@@ -1858,6 +1858,60 @@ TEST(test_telnet_client_sga_accepted_once) {
     CHECK(reply_is(reply, TELNET_DONT, TELNET_OPTION_SGA));
 }
 
+/* True if the call panicked */
+static bool ring_buffer_init_panics(uint8_t *storage, uint32_t capacity) {
+    usb_ring_buffer_t ring;
+    jmp_buf catch;
+    bool panicked = true;
+
+    sim_panic_catch = &catch;
+    if (setjmp(catch) == 0) {
+        usb_ring_buffer_init(&ring, storage, capacity);
+        panicked = false;
+    }
+    sim_panic_catch = NULL;
+
+    return panicked;
+}
+
+/* No mask describes a buffer of no bytes: it would report room for one and
+ * write past the storage */
+TEST(test_ring_buffer_with_no_storage_stops_at_init) {
+    uint8_t storage[4];
+
+    CHECK(!ring_buffer_init_panics(storage, 1));
+    CHECK(ring_buffer_init_panics(storage, 0));
+    CHECK(ring_buffer_init_panics(NULL, sizeof(storage)));
+}
+
+/* One instance over the table: the device would enumerate without it */
+TEST(test_too_many_hid_instances_stops_at_init) {
+    static usb_hid_t extra[PICO_USB_MAX_CLASS_INSTANCES + 1];
+    static const uint8_t report_descriptor[] = { 0x06, 0x00, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0xC0 };
+    static const usb_hid_config_t hid_config = {
+        .report_descriptor = report_descriptor,
+        .report_descriptor_length = sizeof(report_descriptor),
+    };
+    jmp_buf catch;
+    int panicked_at = -1;
+
+    sim_reset();
+    memset(&usb_device, 0, sizeof(usb_device));
+    usb_hid_init(&joystick, &hid_config);       /* in the table already, or its first entry */
+
+    sim_panic_catch = &catch;
+    for (int i = 0; i <= PICO_USB_MAX_CLASS_INSTANCES && panicked_at < 0; i++) {
+        if (setjmp(catch) == 0) {
+            usb_hid_init(&extra[i], &hid_config);
+        } else {
+            panicked_at = i;
+        }
+    }
+    sim_panic_catch = NULL;
+
+    CHECK_EQ(panicked_at, PICO_USB_MAX_CLASS_INSTANCES - 1);
+}
+
 TEST(test_ring_buffer_odd_size) {
     uint8_t storage[100];
     uint8_t out[100];
@@ -7844,6 +7898,7 @@ int main(void) {
     run_test_sof_callback_and_frame_number();
     run_test_disconnect_while_configured();
     run_test_ring_buffer_odd_size();
+    run_test_ring_buffer_with_no_storage_stops_at_init();
     run_test_disconnect_from_other_core();
     run_test_cdc_online_follows_dtr();
     run_test_cdc_reboot_drops_dcd_and_dsr_first();
@@ -8010,6 +8065,7 @@ int main(void) {
     run_test_msc_reconnects_after_host_stop();
     run_test_msc_no_reconnect_without_host_stop();
     run_test_msc_no_reconnect_when_suspend_comes_late();
+    run_test_too_many_hid_instances_stops_at_init();
     run_test_msc_no_reconnect_after_resume();
 
     printf("\n%d checks, %d failed\n", checks_run, checks_failed);

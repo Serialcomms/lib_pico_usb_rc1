@@ -25,10 +25,15 @@ static uint32_t round_down_to_power_of_two(uint32_t value) {
 }
 
 /* The masking below needs a power-of-two capacity; any other size is
- * rounded down rather than silently corrupting data */
+ * rounded down rather than silently corrupting data. A mask cannot stand
+ * for no storage at all: the smallest buffer it describes holds one byte. */
 void usb_ring_buffer_init(usb_ring_buffer_t *ring, uint8_t *storage, uint32_t capacity) {
+    if (storage == NULL || capacity == 0) {
+        panic("lib_pico_usb: a ring buffer needs storage of at least one byte");
+    }
+
     ring->data = storage;
-    ring->mask = (capacity == 0) ? 0 : round_down_to_power_of_two(capacity) - 1;
+    ring->mask = round_down_to_power_of_two(capacity) - 1;
     ring->write_index = 0;
     ring->read_index = 0;
 }

@@ -109,6 +109,8 @@ struct usb_hid {
  *
  * Call before usb_device_init().
  *
+ * Panics if PICO_USB_MAX_CLASS_INSTANCES HID interfaces exist already.
+ *
  * \param hid The interface; cleared here
  * \param config Copied; must not be NULL. The report descriptor it points to must stay valid
  */
