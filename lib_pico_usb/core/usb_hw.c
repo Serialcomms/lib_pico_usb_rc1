@@ -25,6 +25,12 @@
 /* See USB_HW_BUFFER_CONTROL_DELAY_CYCLES; set by usb_hw_init() */
 uint32_t usb_hw_buffer_control_delay_cycles = USB_HW_BUFFER_CONTROL_DELAY_MIN_CYCLES;
 
+/* RP2350-E12: status signals crossing from clk_usb are missed unless clk_sys
+ * is the faster clock */
+bool usb_hw_clocks_avoid_e12(uint32_t sys_hz, uint32_t usb_hz) {
+    return sys_hz > usb_hz;
+}
+
 static void usb_hw_set_buffer_control_delay(void) {
 #if !defined(PICO_USB_HOST_TEST)
     uint32_t sys_hz = clock_get_hz(clk_sys);
@@ -32,9 +38,7 @@ static void usb_hw_set_buffer_control_delay(void) {
     uint32_t cycles = USB_HW_BUFFER_CONTROL_DELAY_MIN_CYCLES;
 
 #if defined(PICO_RP2350) && PICO_RP2350
-    /* RP2350-E12: status signals crossing from clk_usb are missed unless
-     * clk_sys is the faster clock */
-    if (sys_hz <= usb_hz) {
+    if (!usb_hw_clocks_avoid_e12(sys_hz, usb_hz)) {
         panic("lib_pico_usb: clk_sys must be faster than clk_usb (RP2350-E12)");
     }
 #endif
