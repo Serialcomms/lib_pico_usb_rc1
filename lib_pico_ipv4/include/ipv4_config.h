@@ -2,8 +2,15 @@
  * Copyright (c) 2026 Serialcomms (GitHub).
  *
  * SPDX-License-Identifier: BSD-3-Clause
+ */
+
+/** \file ipv4_config.h
+ *  \defgroup pico_ipv4_config pico_ipv4_config
+ *  \ingroup pico_ipv4
  *
- * Compile-time configuration. Override with target_compile_definitions()
+ * \brief Compile-time configuration
+ *
+ * Override with target_compile_definitions()
  * on the application target. The defaults suit light use: one peer, or a
  * few on a bridged network.
  */

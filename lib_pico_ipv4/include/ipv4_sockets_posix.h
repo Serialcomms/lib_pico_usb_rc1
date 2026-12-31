@@ -2,8 +2,15 @@
  * Copyright (c) 2026 Serialcomms (GitHub).
  *
  * SPDX-License-Identifier: BSD-3-Clause
+ */
+
+/** \file ipv4_sockets_posix.h
+ *  \defgroup pico_ipv4_sockets_posix pico_ipv4_sockets_posix
+ *  \ingroup pico_ipv4
  *
- * The usual names for ipv4_sockets.h, as macros. Reached through
+ * \brief The usual names for ipv4_sockets.h, as macros
+ *
+ * Reached through
  * <sys/socket.h>, <netinet/in.h>, <netinet/tcp.h>, <arpa/inet.h>, <netdb.h>
  * and <poll.h> by linking pico_ipv4_sockets_posix. <sys/select.h> is the C
  * library's; its select() becomes this stack's once one of those is

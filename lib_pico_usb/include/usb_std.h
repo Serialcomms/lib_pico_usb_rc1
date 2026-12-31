@@ -2,9 +2,15 @@
  * Copyright (c) 2026 Serialcomms (GitHub).
  *
  * SPDX-License-Identifier: BSD-3-Clause
+ */
+
+/** \file usb_std.h
+ *  \defgroup pico_usb_std pico_usb_std
+ *  \ingroup pico_usb
  *
- * USB 2.0 specification constants and structures (Chapter 9), plus the
- * CDC and HID class values used by the bundled class drivers.
+ * \brief USB 2.0 specification constants and structures (Chapter 9)
+ *
+ * Also the CDC and HID class values used by the bundled class drivers.
  */
 
 #ifndef PICO_USB_STD_H

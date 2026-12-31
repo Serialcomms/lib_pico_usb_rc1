@@ -2,13 +2,19 @@
  * Copyright (c) 2026 Serialcomms (GitHub).
  *
  * SPDX-License-Identifier: BSD-3-Clause
+ */
+
+/** \file ipv4_sntp.h
+ *  \defgroup pico_ipv4_sntp pico_ipv4_sntp
+ *  \ingroup pico_ipv4
  *
- * SNTP client (RFC 5905 section 14; RFC 4330): the time, asked of one
- * server, once for each call.
+ * \brief SNTP client (RFC 5905 section 14; RFC 4330): the time, asked of one server, once for each call
  *
+ * \code
  *   static void on_time(ipv4_sntp_result_t result, const ipv4_sntp_time_t *time, void *context) { ... }
  *
  *   ipv4_sntp_request(server_address, on_time, NULL);
+ * \endcode
  *
  * One request is sent and the callback made once, from the stack's async
  * context, with the answer or after PICO_IPV4_SNTP_TIMEOUT_MS. There is no
@@ -33,28 +39,48 @@
 extern "C" {
 #endif
 
+/*! \brief How a request ended
+ *  \ingroup pico_ipv4_sntp
+ */
 typedef enum {
-    IPV4_SNTP_OK,
-    IPV4_SNTP_UNSYNCHRONISED,           /* the server answered but does not know the time */
-    IPV4_SNTP_REFUSED,                  /* kiss code DENY or RSTR: send this server no more */
-    IPV4_SNTP_RATE_LIMITED,             /* kiss code RATE: ask this server less often from now on */
-    IPV4_SNTP_TIMED_OUT,
+    IPV4_SNTP_OK,                       /*!< The time was given */
+    IPV4_SNTP_UNSYNCHRONISED,           /*!< The server answered but does not know the time */
+    IPV4_SNTP_REFUSED,                  /*!< Kiss code DENY or RSTR: send this server no more */
+    IPV4_SNTP_RATE_LIMITED,             /*!< Kiss code RATE: ask this server less often from now on */
+    IPV4_SNTP_TIMED_OUT,                /*!< No answer within PICO_IPV4_SNTP_TIMEOUT_MS */
 } ipv4_sntp_result_t;
 
-/* UTC at the moment of the callback: the server's time moved on by half
- * the round trip, less the time the server took to answer */
+/*! \brief UTC at the moment of the callback
+ *  \ingroup pico_ipv4_sntp
+ *
+ * The server's time moved on by half the round trip, less the time the
+ * server took to answer.
+ */
 typedef struct {
-    uint32_t unix_seconds;              /* since 1970-01-01; good from 1968 to 2104 */
-    uint16_t milliseconds;
-    uint8_t stratum;                    /* 1: a reference clock; up to 15 */
-    uint32_t round_trip_ms;
+    uint32_t unix_seconds;              /*!< Since 1970-01-01; good from 1968 to 2104 */
+    uint16_t milliseconds;              /*!< Within the second */
+    uint8_t stratum;                    /*!< 1: a reference clock; up to 15 */
+    uint32_t round_trip_ms;             /*!< From the request being sent to its answer arriving */
 } ipv4_sntp_time_t;
 
-/* time is NULL unless result is IPV4_SNTP_OK */
+/*! \brief Called once in the async context when a request ends
+ *  \ingroup pico_ipv4_sntp
+ *
+ * \param result How the request ended
+ * \param time NULL unless result is IPV4_SNTP_OK; valid only during the call
+ * \param context As given to ipv4_sntp_request()
+ */
 typedef void (*ipv4_sntp_callback_t)(ipv4_sntp_result_t result, const ipv4_sntp_time_t *time, void *context);
 
-/* False, and no callback, if a request is outstanding or no UDP port is
- * free */
+/*! \brief Ask a server for the time
+ *  \ingroup pico_ipv4_sntp
+ *
+ * \param server The server's address
+ * \param callback Called once with the answer or the failure; not NULL
+ * \param context Passed to callback
+ * \return false, and no callback, if a request is outstanding, no UDP port is free, callback is NULL or server is
+ *         IPV4_ADDRESS_NONE
+ */
 bool ipv4_sntp_request(ipv4_address_t server, ipv4_sntp_callback_t callback, void *context);
 
 #ifdef __cplusplus

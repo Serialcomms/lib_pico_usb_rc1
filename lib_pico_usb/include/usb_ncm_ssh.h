@@ -2,10 +2,18 @@
  * Copyright (c) 2026 Serialcomms (GitHub).
  *
  * SPDX-License-Identifier: BSD-3-Clause
+ */
+
+/** \file usb_ncm_ssh.h
+ *  \defgroup pico_usb_ncm_ssh pico_usb_ncm_ssh
+ *  \ingroup pico_usb
  *
- * An SSH-2 client on lib_pico_ipv4: run a command on, or open a shell on,
- * an SSH server reachable over the USB Ethernet link.
+ * \brief An SSH-2 client on lib_pico_ipv4
  *
+ * Run a command on, or open a shell on, an SSH server reachable over the
+ * USB Ethernet link.
+ *
+ * \code
  *   usb_ncm_init(&net, NULL);
  *   ipv4_usb_ncm_init(&net, &ip_config);
  *   ipv4_tcp_init();
@@ -26,11 +34,13 @@
  *       uint32_t n = usb_ncm_ssh_read(buf, sizeof buf);
  *       ...
  *   }
+ * \endcode
  *
  * WHAT IS SUPPORTED. One connection at a time, to one server, with exactly
  * these algorithms (the client offers no others, and a server that lacks
  * one of them is refused):
  *
+ * \verbatim
  *   key exchange  curve25519-sha256
  *   host key      ecdsa-sha2-nistp256   (RSA and Ed25519 host keys are not
  *                                        supported by the mbedTLS build)
@@ -40,6 +50,7 @@
  *   user auth     password
  *   channel       one session channel: exec (a command) or shell (with a
  *                 pseudo-terminal of 80x24)
+ * \endverbatim
  *
  * The command, and the user name and password together, must each fit in
  * about 1 KB. Packets from the server may be up to
@@ -108,64 +119,113 @@ extern "C" {
 #define PICO_USB_NCM_SSH_MAX_PACKET 2048
 #endif
 
+/*! \brief Where the connection has got to, from usb_ncm_ssh_state()
+ *  \ingroup pico_usb_ncm_ssh
+ */
 typedef enum {
-    USB_NCM_SSH_IDLE = 0,       /* no connection; usb_ncm_ssh_connect() may be called */
-    USB_NCM_SSH_CONNECTING,     /* TCP connect and version exchange */
-    USB_NCM_SSH_HANDSHAKE,      /* key exchange: the host key is checked here */
-    USB_NCM_SSH_AUTHENTICATING, /* password authentication */
-    USB_NCM_SSH_OPENING,        /* channel open and exec / shell request */
-    USB_NCM_SSH_OPEN,           /* the channel is up: read and write */
-    USB_NCM_SSH_CLOSED,         /* ended normally (remote close or disconnect) */
-    USB_NCM_SSH_FAILED,         /* ended with an error; see usb_ncm_ssh_error() */
+    USB_NCM_SSH_IDLE = 0,       /*!< No connection; usb_ncm_ssh_connect() may be called */
+    USB_NCM_SSH_CONNECTING,     /*!< TCP connect and version exchange */
+    USB_NCM_SSH_HANDSHAKE,      /*!< Key exchange: the host key is checked here */
+    USB_NCM_SSH_AUTHENTICATING, /*!< Password authentication */
+    USB_NCM_SSH_OPENING,        /*!< Channel open and exec / shell request */
+    USB_NCM_SSH_OPEN,           /*!< The channel is up: read and write */
+    USB_NCM_SSH_CLOSED,         /*!< Ended normally (remote close or disconnect) */
+    USB_NCM_SSH_FAILED,         /*!< Ended with an error; see usb_ncm_ssh_error() */
 } usb_ncm_ssh_state_t;
 
+/*! \brief What usb_ncm_ssh_connect() is given: server, login and host key trust
+ *  \ingroup pico_usb_ncm_ssh
+ *
+ * user, password and command are used in place, not copied: keep them valid
+ * until the state is CLOSED or FAILED.
+ */
 typedef struct {
-    ipv4_address_t server_ip;   /* the server, e.g. IPV4_ADDRESS(192, 168, 7, 1) */
-    uint16_t port;              /* 0: 22 */
-    const char *user;           /* required */
-    const char *password;       /* required; password authentication only */
-    const char *command;        /* NULL: interactive shell; else run this command */
+    ipv4_address_t server_ip;   /*!< The server, e.g. IPV4_ADDRESS(192, 168, 7, 1) */
+    uint16_t port;              /*!< 0: 22 */
+    const char *user;           /*!< Required */
+    const char *password;       /*!< Required; password authentication only */
+    const char *command;        /*!< NULL: interactive shell; else run this command */
 
-    /* Host key trust, either or both. The connection is accepted when the
-     * SHA-256 of the server's host key blob matches host_key_sha256, or when
-     * verify_host_key returns true for that blob. */
-    const uint8_t *host_key_sha256;                                 /* 32 bytes, or NULL */
+    /*! Host key trust: this, verify_host_key, or both. The connection is
+     * accepted when the SHA-256 of the server's host key blob matches
+     * host_key_sha256, or when verify_host_key returns true for that blob.
+     * 32 bytes, or NULL. */
+    const uint8_t *host_key_sha256;
+    /*! See host_key_sha256. Called with the server's host key blob and arg;
+     * true trusts it. May be NULL. */
     bool (*verify_host_key)(const uint8_t *key_blob, size_t key_len, void *arg);
-    void *arg;
+    void *arg;                  /*!< Passed to verify_host_key */
 
-    uint32_t handshake_timeout_ms;  /* 0: 30000 */
+    uint32_t handshake_timeout_ms;  /*!< 0: 30000 */
 } usb_ncm_ssh_config_t;
 
-/* Starts a connection. Returns false if one is already in progress or the
- * configuration is unusable (no user, no password, no way to trust the host),
- * or before ipv4_init().
- * The result is seen through usb_ncm_ssh_state(). */
+/*! \brief Start a connection
+ *  \ingroup pico_usb_ncm_ssh
+ *
+ * The result is seen through usb_ncm_ssh_state().
+ *
+ * \param config Server, login and host key trust. The strings it points to are used in place
+ * \return true if started. false if a connection is already in progress, the configuration is unusable (no
+ *         user, no password, no way to trust the host), or before ipv4_init()
+ */
 bool usb_ncm_ssh_connect(const usb_ncm_ssh_config_t *config);
 
-/* Drives the handshake and the channel, and sends what is queued. Main
- * loop. */
+/*! \brief Drive the handshake and the channel, and send what is queued
+ *  \ingroup pico_usb_ncm_ssh
+ *
+ * Main loop.
+ */
 void usb_ncm_ssh_poll(void);
 
+/*! \brief Where the connection has got to
+ *  \ingroup pico_usb_ncm_ssh
+ *
+ * \return The current state
+ */
 usb_ncm_ssh_state_t usb_ncm_ssh_state(void);
 
-/* Human-readable reason the connection failed or closed, or NULL. */
+/*! \brief Why the connection failed or closed
+ *  \ingroup pico_usb_ncm_ssh
+ *
+ * \return Human-readable reason, or NULL
+ */
 const char *usb_ncm_ssh_error(void);
 
-/* Writes application data to the channel's stdin. Returns the number of
- * bytes taken, which is less than len when the server's window or the
- * transmit buffer is full. Main loop; does not block. */
+/*! \brief Write application data to the channel's stdin
+ *  \ingroup pico_usb_ncm_ssh
+ *
+ * Main loop; does not block.
+ *
+ * \param data Bytes to send
+ * \param len Bytes at data
+ * \return Number of bytes taken, which is less than len when the server's window or the transmit buffer is
+ *         full; 0 unless the state is OPEN
+ */
 uint32_t usb_ncm_ssh_write(const uint8_t *data, uint32_t len);
 
-/* Reads channel output (stdout and stderr). Returns the number of bytes
- * copied. Main loop; does not block. */
+/*! \brief Read channel output (stdout and stderr)
+ *  \ingroup pico_usb_ncm_ssh
+ *
+ * Main loop; does not block.
+ *
+ * \param data Where the bytes go
+ * \param len Bytes at data
+ * \return Number of bytes copied; 0 if none are waiting
+ */
 uint32_t usb_ncm_ssh_read(uint8_t *data, uint32_t len);
 
-/* Exit status of the command, once the server has sent it; -1 before that
- * or for a shell that has not exited. */
+/*! \brief Exit status of the command
+ *  \ingroup pico_usb_ncm_ssh
+ *
+ * \return The status, once the server has sent it; -1 before that or for a shell that has not exited
+ */
 int usb_ncm_ssh_exit_status(void);
 
-/* Sends a close to the server and drops the TCP connection. Safe in any
- * state. */
+/*! \brief Send a close to the server and drop the TCP connection
+ *  \ingroup pico_usb_ncm_ssh
+ *
+ * Safe in any state.
+ */
 void usb_ncm_ssh_disconnect(void);
 
 #ifdef __cplusplus
