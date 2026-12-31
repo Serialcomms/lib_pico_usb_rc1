@@ -50,6 +50,8 @@ typedef struct {
  *  \ingroup pico_usb_ring_buffer
  *
  * \param ring The ring buffer
+ * Panics if storage is NULL or capacity is 0.
+ *
  * \param storage The storage, of at least capacity bytes
  * \param capacity Its size in bytes; should be a power of two, any other size is rounded down to one
  */
