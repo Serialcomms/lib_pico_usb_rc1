@@ -192,6 +192,14 @@
 
 /* The time-to-live of the mDNS responder's address record, in seconds
  * (RFC 6762 section 10 recommends 120 for a host name) */
+/* After a conflict, probe for the same name again this often, in case the
+ * other host has gone. The conflict callback is made for the first conflict
+ * only. 0: the name is left alone until the application starts the
+ * responder again. */
+#ifndef PICO_IPV4_MDNS_CONFLICT_RETRY_SECONDS
+#define PICO_IPV4_MDNS_CONFLICT_RETRY_SECONDS 0
+#endif
+
 #ifndef PICO_IPV4_MDNS_TTL_SECONDS
 #define PICO_IPV4_MDNS_TTL_SECONDS      120
 #endif

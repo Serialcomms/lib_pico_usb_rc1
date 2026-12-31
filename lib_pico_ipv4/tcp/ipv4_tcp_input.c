@@ -678,11 +678,22 @@ static void note_data_after_our_close(ipv4_tcp_connection_t *connection, const t
     }
 }
 
+/* The peer's FIN again: the acknowledgement of it was lost, and so may the
+ * next be. The wait starts over (RFC 9293 section 3.10.7.4). Only the FIN
+ * itself does this, not any segment with the flag set. */
+static void note_fin_repeated(ipv4_tcp_connection_t *connection, const tcp_segment_t *segment) {
+    if (connection->state == TCP_TIME_WAIT && has(segment, TCP_FLAG_FIN)
+        && segment->sequence + sequence_space(segment) == connection->rcv_nxt) {
+        tcp_timer_start(connection, TCP_TIMER_TIME_WAIT, PICO_IPV4_TCP_TIME_WAIT_MS);
+    }
+}
+
 static void synchronized_input(ipv4_tcp_connection_t *connection, tcp_segment_t *segment) {
     segment->bare = sequence_space(segment) == 0;
 
     if (!is_acceptable(connection, segment)) {
         if (!has(segment, TCP_FLAG_RST)) {
+            note_fin_repeated(connection, segment);
             challenge(connection);
         }
 
@@ -748,13 +759,20 @@ static void connection_input(ipv4_tcp_connection_t *connection, tcp_segment_t *s
 
 /* Segments to a broadcast or multicast address are discarded (RFC 9293
  * section 3.9.2.3) */
+/* With no address the IP layer takes whatever the link delivers, for
+ * DHCP's sake. TCP has no use for that: a connection needs an address of
+ * its own to be made to. */
+static bool is_to_this_host(const ipv4_packet_t *packet) {
+    return ipv4_stack.address != IPV4_ADDRESS_NONE && packet->destination == ipv4_stack.address;
+}
+
 void tcp_input(const ipv4_packet_t *packet, void *context) {
     ipv4_tcp_connection_t *connection;
     tcp_segment_t segment;
 
     (void) context;
 
-    if (packet->broadcast || !parse(packet, &segment)) {
+    if (packet->broadcast || !is_to_this_host(packet) || !parse(packet, &segment)) {
         return;
     }
 

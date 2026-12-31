@@ -1067,7 +1067,26 @@ static void rx_halted(usb_endpoint_t *ep, void *context, bool halted) {
     rx_start_new_block(ncm);
 }
 
-static const usb_endpoint_handler_t notification_handler = { .in_ready = notification_in_ready };
+/* A halt empties the endpoint, and with it a notification written but not
+ * yet read, which is recorded as told to the host. Once the halt is cleared
+ * the host is told the speed and the link again, whichever way the link
+ * is: both are statements of current state, and a repeat costs one packet. */
+static void notification_halted(usb_endpoint_t *ep, void *context, bool halted) {
+    usb_ncm_t *ncm = context;
+
+    if (halted) {
+        return;
+    }
+
+    ncm->speed_sent = false;
+    ncm->connection_sent = !ncm->link_up;
+    usb_endpoint_request_service(ep);
+}
+
+static const usb_endpoint_handler_t notification_handler = {
+    .in_ready = notification_in_ready,
+    .halted = notification_halted,
+};
 static const usb_endpoint_handler_t in_handler = { .in_ready = tx_in_ready, .halted = tx_halted };
 static const usb_endpoint_handler_t out_handler = { .out_packet = rx_out_packet, .halted = rx_halted };
 

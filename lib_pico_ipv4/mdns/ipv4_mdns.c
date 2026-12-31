@@ -104,6 +104,7 @@ static struct {
     uint32_t last_multicast_ms;
     mdns_answer_t held_answer;          /* waiting for the multicast interval */
 
+    bool conflict_reported;             /* the application knows; later ones are not news */
     bool timer_armed;
     async_at_time_worker_t timer;
     ipv4_link_listener_t link_listener;
@@ -373,6 +374,7 @@ static void announce(void) {
 
 static void start_announcing(void) {
     mdns.state = MDNS_ANNOUNCING;
+    mdns.conflict_reported = false;
     mdns.sent = 0;
     announce();
 }
@@ -389,6 +391,8 @@ static void probe(void) {
     mdns.sent++;
     arm_timer(PROBE_INTERVAL_MS);
 }
+
+static void restart(void);
 
 static void timer_worker(async_context_t *context, async_at_time_worker_t *worker) {
     (void) context;
@@ -407,6 +411,10 @@ static void timer_worker(async_context_t *context, async_at_time_worker_t *worke
 
         case MDNS_RUNNING:
             send_held_answer();
+            break;
+
+        case MDNS_CONFLICT:
+            restart();
             break;
 
         default:
@@ -434,7 +442,8 @@ static void restart(void) {
 }
 
 /* After a conflict the name is not claimed again until the application
- * has stopped the responder and started it, with another name or the same */
+ * has stopped the responder and started it, with another name or the same,
+ * or PICO_IPV4_MDNS_CONFLICT_RETRY_SECONDS have passed */
 static bool restarts_by_itself(void) {
     return mdns.state != MDNS_STOPPED && mdns.state != MDNS_CONFLICT;
 }
@@ -827,18 +836,31 @@ static bool response_was_invited(const ipv4_udp_datagram_t *datagram) {
     return datagram->broadcast || mdns.state == MDNS_PROBING;
 }
 
+/* The application is told once. A probe made again later that finds the
+ * other host still there tells it nothing new. */
+static void enter_conflict(void) {
+    bool is_news = !mdns.conflict_reported;
+
+    cancel_timer();
+    mdns.state = MDNS_CONFLICT;
+    mdns.conflict_reported = true;
+
+    if (PICO_IPV4_MDNS_CONFLICT_RETRY_SECONDS > 0) {
+        arm_timer(PICO_IPV4_MDNS_CONFLICT_RETRY_SECONDS * 1000u);
+    }
+
+    if (is_news && mdns.conflict != NULL) {
+        mdns.conflict(mdns.callback_context);
+    }
+}
+
 static void on_response(const ipv4_udp_datagram_t *datagram) {
     if (datagram->source_port != MDNS_PORT || is_waiting_to_probe() || !response_was_invited(datagram)
         || !response_conflicts(datagram->data, datagram->len)) {
         return;
     }
 
-    cancel_timer();
-    mdns.state = MDNS_CONFLICT;
-
-    if (mdns.conflict != NULL) {
-        mdns.conflict(mdns.callback_context);
-    }
+    enter_conflict();
 }
 
 /* ------------------------------------------------------------------------- */
@@ -926,6 +948,7 @@ bool ipv4_mdns_start(const ipv4_mdns_config_t *config) {
 
     mdns.conflict = config->conflict;
     mdns.callback_context = config->callback_context;
+    mdns.conflict_reported = false;
     mdns.timer.do_work = timer_worker;
     mdns.link_listener.link_changed = on_link_changed;
     mdns.address_listener.addresses_changed = on_addresses_changed;

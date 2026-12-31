@@ -3429,6 +3429,32 @@ static void bring_up_ncm_link(bool data_selected) {
 
 /* A host that keeps the data interface selected after a link loss is given
  * the whole dwell to bring its interface down */
+static void halt_notification_endpoint(uint8_t request) {
+    CHECK_EQ(sim_control(0x02, request, USB_FEATURE_ENDPOINT_HALT, 0x80 | NCM_NOTIFICATION_EP, NULL, 0, NULL, 0, NULL),
+             SIM_OK);
+}
+
+/* A notification written but not read goes with the halt. The host is
+ * told the link again when the halt is cleared, up or down. */
+TEST(test_ncm_notification_lost_to_a_halt_is_sent_again) {
+    uint8_t packet[64];
+    uint16_t len;
+
+    bring_up_ncm(&ncm_polled_callbacks);
+    CHECK_EQ(enumerate(), SIM_OK);
+    CHECK_EQ(sim_in_poll(NCM_NOTIFICATION_EP, packet, &len), SIM_OK);
+    CHECK_EQ(sim_in_poll(NCM_NOTIFICATION_EP, packet, &len), SIM_OK);
+
+    usb_ncm_set_link_up(&net, false);                   /* written, not read */
+    halt_notification_endpoint(USB_REQUEST_SET_FEATURE);
+    halt_notification_endpoint(USB_REQUEST_CLEAR_FEATURE);
+
+    CHECK_EQ(sim_in_poll(NCM_NOTIFICATION_EP, packet, &len), SIM_OK);
+    CHECK_EQ(packet[1], USB_CDC_NOTIFY_NETWORK_CONNECTION);
+    CHECK_EQ(ntb_read16(packet + 2), 0);
+    CHECK_EQ(sim_in_poll(NCM_NOTIFICATION_EP, packet, &len), SIM_NAK);
+}
+
 TEST(test_ncm_reboot_reports_the_link_down_first) {
     bring_up_ncm_link(true);
     sim_set_wait_hook(ncm_goodbye_host_polls);
@@ -7836,6 +7862,7 @@ int main(void) {
     run_test_ncm_application_link_state_survives_configuration();
     run_test_disconnect_before_init_returns();
     run_test_cdc_receive_buffer_smaller_than_a_packet_is_replaced();
+    run_test_ncm_notification_lost_to_a_halt_is_sent_again();
     run_test_ncm_reboot_reports_the_link_down_first();
     run_test_ncm_orderly_disconnect_ends_when_the_host_deselects();
     run_test_ncm_orderly_disconnect_without_the_data_interface_does_not_dwell();

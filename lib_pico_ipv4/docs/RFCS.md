@@ -159,7 +159,7 @@ Clause by clause, conforming points included: [SNTP_CONFORMANCE.md](SNTP_CONFORM
 
 | Section | Requirement | Here | Reason |
 |---|---|---|---|
-| 9 | On conflict, SHOULD choose a new name and probe again | Stops and calls `conflict`; the application renames | A name chosen silently is a name nobody knows |
+| 9 | On conflict, SHOULD choose a new name and probe again | Stops and calls `conflict`; the application renames. With `PICO_IPV4_MDNS_CONFLICT_RETRY_SECONDS` set, the same name is probed for again at that interval | A name chosen silently is a name nobody knows |
 | 9 | On seeing its own record with other data while running, MAY defend once before conceding | Concedes at once | - |
 | 5.4 | A probe question may also be answered by multicast | Unicast only, while the last multicast was within a quarter of the TTL | - |
 | 6 | In answer to a probe, a multicast need only wait 250 ms since the last | 1 s, as for any multicast | Only arises when the unicast answer could not be sent |
