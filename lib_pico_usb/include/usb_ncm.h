@@ -2,13 +2,19 @@
  * Copyright (c) 2026 Serialcomms (GitHub).
  *
  * SPDX-License-Identifier: BSD-3-Clause
+ */
+
+/** \file usb_ncm.h
+ *  \defgroup pico_usb_ncm pico_usb_ncm
+ *  \ingroup pico_usb
  *
- * CDC-NCM class driver: a USB Ethernet adapter carrying whole Ethernet
- * frames both ways. No TCP/IP here; lib_pico_ipv4 (../lib_pico_ipv4,
- * pico_ipv4_usb_ncm) adds an IPv4 stack on top. examples/ncm_raw answers
- * ARP and ping by hand on this API.
+ * \brief CDC-NCM class driver: a USB Ethernet adapter carrying whole Ethernet frames both ways
  *
+ * No TCP/IP here; lib_pico_ipv4 (../lib_pico_ipv4, pico_ipv4_usb_ncm) adds
+ * an IPv4 stack on top. examples/ncm_raw answers ARP and ping by hand on
+ * this API.
  *
+ * \code
  *   static usb_ncm_t net;
  *
  *   usb_ncm_init(&net, NULL);
@@ -23,6 +29,7 @@
  *           usb_ncm_write_frame(&net, reply, reply_len);
  *       }
  *   }
+ * \endcode
  *
  * Frames may instead be taken in the interrupt through frame_received; a
  * frame taken there is not queued for usb_ncm_read_frame(). frames_available
@@ -53,10 +60,14 @@
 extern "C" {
 #endif
 
-/* Parsed datagram descriptors, four bytes each, rounded up to the power of
- * two a ring buffer needs */
-#define USB_NCM_RX_DESCRIPTOR_LENGTH        4
+#define USB_NCM_RX_DESCRIPTOR_LENGTH        4   /*!< Bytes in one parsed datagram descriptor */
 #define USB_NCM_RX_DESCRIPTOR_BYTES         (USB_NCM_RX_DESCRIPTOR_LENGTH * PICO_USB_NCM_MAX_DATAGRAMS_OUT)
+
+/*! \brief Storage for the parsed datagram descriptors
+ *  \ingroup pico_usb_ncm
+ *
+ * Four bytes each, rounded up to the power of two a ring buffer needs.
+ */
 #define USB_NCM_RX_DESCRIPTOR_STORAGE \
     (USB_NCM_RX_DESCRIPTOR_BYTES <= 32   ? 32   : \
      USB_NCM_RX_DESCRIPTOR_BYTES <= 64   ? 64   : \
@@ -64,42 +75,56 @@ extern "C" {
      USB_NCM_RX_DESCRIPTOR_BYTES <= 256  ? 256  : \
      USB_NCM_RX_DESCRIPTOR_BYTES <= 512  ? 512  : 1024)
 
+/*! \brief One NCM network interface
+ *  \ingroup pico_usb_ncm
+ *
+ * Storage is the caller's; initialise with usb_ncm_init(). Private: do not
+ * access the members directly.
+ */
 typedef struct usb_ncm usb_ncm_t;
 
+/*! \brief Callbacks, set with usb_ncm_set_callbacks()
+ *  \ingroup pico_usb_ncm
+ *
+ * All run in the USB interrupt and must not block. Any may be NULL.
+ */
 typedef struct {
-    /* A frame arrived; it is not queued for usb_ncm_read_frame(). data is
+    /*! A frame arrived; it is not queued for usb_ncm_read_frame(). data is
      * valid only during the call. NULL to poll instead. */
     void (*frame_received)(usb_ncm_t *ncm, const uint8_t *data, uint16_t len);
 
-    /* Frames from one NTB are now queued for usb_ncm_read_frame(); called
+    /*! Frames from one NTB are now queued for usb_ncm_read_frame(); called
      * once per block. For waking a reader without polling, for example with
      * async_context_set_work_pending(). Unused with frame_received set. */
     void (*frames_available)(usb_ncm_t *ncm);
 
-    /* Room has appeared in the transmit queue after usb_ncm_write_frame()
+    /*! Room has appeared in the transmit queue after usb_ncm_write_frame()
      * refused a frame */
     void (*tx_space_available)(usb_ncm_t *ncm);
 
-    /* The host selected data interface alternate setting 1 (true) or 0
+    /*! The host selected data interface alternate setting 1 (true) or 0
      * (false). No frames move while false. */
     void (*data_interface_enabled)(usb_ncm_t *ncm, bool enabled);
 
-    /* The host changed the packet filter (USB_NCM_PACKET_FILTER_* bits). The
+    /*! The host changed the packet filter (USB_NCM_PACKET_FILTER_* bits). The
      * driver applies it itself under PICO_USB_NCM_HOST_PACKET_FILTER. */
     void (*packet_filter_changed)(usb_ncm_t *ncm, uint16_t filter);
 } usb_ncm_callbacks_t;
 
+/*! \brief What usb_ncm_init() is given
+ *  \ingroup pico_usb_ncm
+ */
 typedef struct {
-    const char *name;               /* interface string shown by some hosts; may be NULL */
+    const char *name;               /*!< Interface string shown by some hosts; may be NULL */
 
-    /* Overrides the MAC derived from the board ID. All zero or multicast is
+    /*! Overrides the MAC derived from the board ID. All zero or multicast is
      * ignored. */
     uint8_t mac_address[USB_NCM_MAC_ADDRESS_BYTES];
 
-    /* NULL: the PICO_USB_NCM_TX_QUEUE_SIZE buffer inside usb_ncm_t. Sizes
+    /*! NULL: the PICO_USB_NCM_TX_QUEUE_SIZE buffer inside usb_ncm_t. Sizes
      * round down to a power of two. */
     uint8_t *tx_queue_storage;
-    uint32_t tx_queue_size;
+    uint32_t tx_queue_size;         /*!< Bytes at tx_queue_storage */
 } usb_ncm_config_t;
 
 /* Private: do not access the members directly */
@@ -177,90 +202,210 @@ struct usb_ncm {
     uint32_t tx_frames_dropped;         /* queued frames the interrupt could not send */
     uint32_t tx_frames_filtered;        /* frames the host's packet filter excluded */
 };
-
-/* Before usb_device_init(). config may be NULL. */
+/*! \brief Initialise an NCM interface and register it with the device
+ *  \ingroup pico_usb_ncm
+ *
+ * Call before usb_device_init().
+ *
+ * \param ncm Interface state; the caller's storage, zeroed here
+ * \param config Copied. May be NULL for the defaults
+ */
 void usb_ncm_init(usb_ncm_t *ncm, const usb_ncm_config_t *config);
 
+/*! \brief Set the callbacks
+ *  \ingroup pico_usb_ncm
+ *
+ * \param ncm The interface
+ * \param callbacks Copied. NULL clears them all
+ */
 void usb_ncm_set_callbacks(usb_ncm_t *ncm, const usb_ncm_callbacks_t *callbacks);
 
-/* The MAC the host was given: unless supplied, the board's unique ID,
- * locally administered and unicast. Hosts keep settings per MAC, so boards
- * must not share one. */
+/*! \brief The MAC address the host was given
+ *  \ingroup pico_usb_ncm
+ *
+ * Unless supplied, the board's unique ID, locally administered and unicast.
+ * Hosts keep settings per MAC, so boards must not share one.
+ *
+ * \param ncm The interface
+ * \return USB_NCM_MAC_ADDRESS_BYTES bytes, inside ncm
+ */
 const uint8_t *usb_ncm_get_mac_address(const usb_ncm_t *ncm);
 
-/* Configured, data interface enabled and link up: frames move only then */
+/*! \brief Whether frames can move
+ *  \ingroup pico_usb_ncm
+ *
+ * \param ncm The interface
+ * \return true when configured, data interface enabled and link up: frames move only then
+ */
 bool usb_ncm_link_up(const usb_ncm_t *ncm);
 
-/* The host sees a cable plugged in or pulled out. Unneeded with
- * PICO_USB_NCM_LINK_UP_ON_CONFIGURE, the default. Once called, the state
- * set here is also the one each later configuration starts with, in place
- * of PICO_USB_NCM_LINK_UP_ON_CONFIGURE; it may be called before the host
- * has configured the device. usb_device_orderly_disconnect() and
+/*! \brief Report the link up or down: the host sees a cable plugged in or pulled out
+ *  \ingroup pico_usb_ncm
+ *
+ * Unneeded with PICO_USB_NCM_LINK_UP_ON_CONFIGURE, the default. Once called,
+ * the state set here is also the one each later configuration starts with,
+ * in place of PICO_USB_NCM_LINK_UP_ON_CONFIGURE; it may be called before the
+ * host has configured the device. usb_device_orderly_disconnect() and
  * usb_device_reboot() report the link down first, and hold it there until
- * the disconnect, without changing the state asked for here. */
+ * the disconnect, without changing the state asked for here.
+ *
+ * \param ncm The interface
+ * \param up true: link up. false: link down
+ */
 void usb_ncm_set_link_up(usb_ncm_t *ncm, bool up);
 
-/* Data interface enabled, whatever the link state */
+/*! \brief Whether the data interface is enabled, whatever the link state
+ *  \ingroup pico_usb_ncm
+ *
+ * \param ncm The interface
+ * \return true when configured and the host has selected data interface alternate setting 1
+ */
 bool usb_ncm_data_enabled(const usb_ncm_t *ncm);
 
 /* --- receive --- */
 
-/* True when usb_ncm_read_frame() would return a frame */
+/*! \brief Whether a received frame is waiting
+ *  \ingroup pico_usb_ncm
+ *
+ * \param ncm The interface
+ * \return true when usb_ncm_read_frame() would return a frame
+ */
 bool usb_ncm_frame_available(const usb_ncm_t *ncm);
 
-/* Length of the frame copied out, 0 if none. A frame longer than max_len
- * is discarded, not truncated; PICO_USB_NCM_MTU bytes always suffice. */
+/*! \brief Copy out the next received frame and consume it
+ *  \ingroup pico_usb_ncm
+ *
+ * A frame longer than max_len is discarded, not truncated;
+ * PICO_USB_NCM_MTU bytes always suffice.
+ *
+ * \param ncm The interface
+ * \param buf Where the frame goes
+ * \param max_len Bytes at buf
+ * \return Length of the frame copied out, 0 if none was waiting or it was discarded as too long
+ */
 uint16_t usb_ncm_read_frame(usb_ncm_t *ncm, uint8_t *buf, uint16_t max_len);
 
-/* Length of the next received frame without consuming it, or 0 when none
- * is waiting */
+/*! \brief Length of the next received frame without consuming it
+ *  \ingroup pico_usb_ncm
+ *
+ * \param ncm The interface
+ * \return Length in bytes, or 0 when none is waiting
+ */
 uint16_t usb_ncm_peek_frame_length(const usb_ncm_t *ncm);
 
 /* --- transmit --- */
 
-/* Queue a frame; never blocks. False, nothing queued, if the link is down,
- * the length is 0 or over PICO_USB_NCM_MTU, or the queue is full: retry or
- * drop. A frame the host's packet filter excludes returns true and is
- * counted in usb_ncm_frames_filtered(), since there is nothing to retry. */
+/*! \brief Queue a frame for the host; never blocks
+ *  \ingroup pico_usb_ncm
+ *
+ * A frame the host's packet filter excludes returns true and is counted in
+ * usb_ncm_frames_filtered(), since there is nothing to retry.
+ *
+ * \param ncm The interface
+ * \param frame A whole Ethernet frame; copied
+ * \param len Bytes at frame: 1 to PICO_USB_NCM_MTU
+ * \return true if queued or filtered. false, nothing queued, if the link is down, the length is 0 or over
+ *         PICO_USB_NCM_MTU, or the queue is full: retry or drop
+ */
 bool usb_ncm_write_frame(usb_ncm_t *ncm, const uint8_t *frame, uint16_t len);
 
-/* Bytes of transmit queue free. A frame of len bytes needs len + 2. */
+/*! \brief Bytes of transmit queue free
+ *  \ingroup pico_usb_ncm
+ *
+ * A frame of len bytes needs len + 2.
+ *
+ * \param ncm The interface
+ * \return Free bytes; 0 while the link is down
+ */
 uint32_t usb_ncm_write_available(const usb_ncm_t *ncm);
 
-/* True when usb_ncm_write_frame() would accept a frame of len bytes */
+/*! \brief Whether a frame of a given length would be accepted
+ *  \ingroup pico_usb_ncm
+ *
+ * \param ncm The interface
+ * \param len Frame length in bytes
+ * \return true when usb_ncm_write_frame() would accept a frame of len bytes
+ */
 bool usb_ncm_can_write_frame(const usb_ncm_t *ncm, uint16_t len);
 
-/* Whether the host is reading. A host that has taken its network interface
- * down stops polling the bulk IN endpoint and says nothing: all the device
- * sees is frames queued and none leaving.
+/*! \brief Whether nothing is waiting to be sent
+ *  \ingroup pico_usb_ncm
  *
- * usb_ncm_transmit_idle() is true with no frame queued, no block part sent
- * and nothing in the endpoint. usb_ncm_packets_taken() counts the bulk IN
- * packets the host has read; it also moves when a halt or a new data
- * session empties the endpoint. Not idle and the count unchanged over a
+ * With usb_ncm_packets_taken(), tells whether the host is reading. A host
+ * that has taken its network interface down stops polling the bulk IN
+ * endpoint and says nothing: all the device sees is frames queued and none
+ * leaving. Not idle and the usb_ncm_packets_taken() count unchanged over a
  * second or more is a host that is not reading.
  *
- * Both may be called from thread context on either core. On the core the
- * USB interrupt does not run on, idle can read true for the moment a frame
- * is between the queue and its block. */
+ * May be called from thread context on either core. On the core the USB
+ * interrupt does not run on, idle can read true for the moment a frame is
+ * between the queue and its block.
+ *
+ * \param ncm The interface
+ * \return true with no frame queued, no block part sent and nothing in the endpoint
+ */
 bool usb_ncm_transmit_idle(const usb_ncm_t *ncm);
+
+/*! \brief Count of bulk IN packets the host has read
+ *  \ingroup pico_usb_ncm
+ *
+ * Also moves when a halt or a new data session empties the endpoint. See
+ * usb_ncm_transmit_idle(). May be called from thread context on either core.
+ *
+ * \param ncm The interface
+ * \return The count
+ */
 uint32_t usb_ncm_packets_taken(const usb_ncm_t *ncm);
 
 /* --- counters --- */
 
+/*! \brief Count of frames received from the host
+ *  \ingroup pico_usb_ncm
+ *
+ * \param ncm The interface
+ * \return The count
+ */
 uint32_t usb_ncm_frames_received(const usb_ncm_t *ncm);
+
+/*! \brief Count of frames sent to the host
+ *  \ingroup pico_usb_ncm
+ *
+ * \param ncm The interface
+ * \return The count
+ */
 uint32_t usb_ncm_frames_sent(const usb_ncm_t *ncm);
 
-/* Frames dropped by the host's packet filter */
+/*! \brief Count of frames dropped by the host's packet filter
+ *  \ingroup pico_usb_ncm
+ *
+ * \param ncm The interface
+ * \return The count
+ */
 uint32_t usb_ncm_frames_filtered(const usb_ncm_t *ncm);
 
-/* USB_NCM_PACKET_FILTER_* bits last set; 0 if none, and nothing filtered */
+/*! \brief The host's packet filter
+ *  \ingroup pico_usb_ncm
+ *
+ * \param ncm The interface
+ * \return USB_NCM_PACKET_FILTER_* bits last set; 0 if none, and nothing filtered
+ */
 uint16_t usb_ncm_packet_filter(const usb_ncm_t *ncm);
 
-/* Whether the current filter forwards this destination address */
+/*! \brief Whether the current filter forwards a destination address
+ *  \ingroup pico_usb_ncm
+ *
+ * \param ncm The interface
+ * \param destination Destination MAC address, USB_NCM_MAC_ADDRESS_BYTES bytes
+ * \return true if a frame to this address would be forwarded to the host
+ */
 bool usb_ncm_destination_passes_filter(const usb_ncm_t *ncm, const uint8_t *destination);
 
-/* Malformed NTBs from the host; should stay 0 */
+/*! \brief Count of malformed NTBs from the host; should stay 0
+ *  \ingroup pico_usb_ncm
+ *
+ * \param ncm The interface
+ * \return The count
+ */
 uint32_t usb_ncm_blocks_rejected(const usb_ncm_t *ncm);
 
 #ifdef __cplusplus

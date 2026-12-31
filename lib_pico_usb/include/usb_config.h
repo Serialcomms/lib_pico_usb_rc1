@@ -2,10 +2,19 @@
  * Copyright (c) 2026 Serialcomms (GitHub).
  *
  * SPDX-License-Identifier: BSD-3-Clause
+ */
+
+/** \file usb_config.h
+ *  \defgroup pico_usb_config pico_usb_config
+ *  \ingroup pico_usb
  *
- * Compile-time configuration. Every value can be overridden from CMake:
+ * \brief Compile-time configuration
  *
+ * Every value can be overridden from CMake:
+ *
+ * \code
  *   target_compile_definitions(my_app PRIVATE PICO_USB_CDC_TX_BUFFER_SIZE=2048)
+ * \endcode
  */
 
 #ifndef PICO_USB_CONFIG_H
